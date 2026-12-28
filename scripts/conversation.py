@@ -4,7 +4,7 @@ import json
 import logging
 import os
 import re
-from datetime import date, timedelta
+from datetime import date
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
@@ -20,28 +20,7 @@ from .regions import (
 )
 from .priority import schedule_info as schedule_info
 from .search import OPTIONS, RULES
-
-
-def date_range(query, today):
-    monday = today - timedelta(days=today.weekday())
-    if "下周" in query:
-        start = monday + timedelta(days=7)
-        return start, start + timedelta(days=6)
-    if "本周" in query or "这周" in query:
-        return today, monday + timedelta(days=6)
-    if "明天" in query:
-        return (today + timedelta(days=1),) * 2
-    if "今天" in query:
-        return today, today
-    if "本月" in query:
-        next_month = (today.replace(day=28) + timedelta(days=4)).replace(day=1)
-        return today, next_month - timedelta(days=1)
-    if re.search("近一个月|近一月|近30天", query):
-        return today - timedelta(days=29), today
-    if re.search("两周|2周|14天|近期|最近", query):
-        return today, today + timedelta(days=13)
-    if re.search("未来一周|未来7天", query):
-        return today, today + timedelta(days=6)
+from .search_dates import date_range
 
 
 REGION_PATTERN = re.compile("|".join(sorted(PROVINCE_NAMES, key=len, reverse=True)))
@@ -234,7 +213,7 @@ def cloud_plan(question, context, today, storage=None):
 格式 {{"changes":{{}},"reply":"一句简短中文说明检索意图"}}。
 仅参考当前有效条件。补充或修改条件时保留未涉及组。明确重新搜索或发起独立新查询时在顶层加 "reset":true，并完整给出新条件。换城市、加条件、取消单个条件都不是重新搜索。
 省份和自治区用 area，清空 city，不得只选省会或代表城市。多个省份放在同一数组。地名不作关键词。明确指定城市时用 city。
-日期范围与星期分开，周末仅用 day，除非指定哪一周。不限日期时清除 dates。
+近、最近、过去加数量表示向过去回溯，未来、接下来加数量表示从今天向未来查询，均含今天。一个月按30天，上个月、下个月按完整自然月。本周和本月从今天开始。日期范围与星期分开，周末仅用 day，除非指定哪一周。不限日期时清除 dates。
 changes 只包含本轮要更新的筛选组，同组多选为或，不同组为且。只用以下键和枚举数组 {json.dumps(schema, ensure_ascii=False)}。
 可另用 dates 指定开场日期闭区间 [YYYY-MM-DD,YYYY-MM-DD]，exclude 布尔值排除营销推广。
 条件取消用空数组，取消日期用 ["",""]。未提及的组不写。城市变更只改城市。只有明确要求人工评级时使用评级。
@@ -344,12 +323,12 @@ def date_only_request(question, today):
     text = re.sub(r"(?:其他|其它|其余)(?:筛选)?(?:条件)?(?:保持)?不变$", "", text)
     if CLEAR_DATE.fullmatch(text):
         return ["", ""], "已取消日期限制，其他筛选条件不变。"
-    if re.fullmatch(
-        r"(?:换成|改成|只看|换到)?(?:今天|明天|本周|下周|这周|本月|未来一周|未来7天|近一个月|近30天)",
-        text,
-    ):
-        start, end = date_range(text, today)
-        return [start.isoformat(), end.isoformat()], "已更新日期，其他筛选条件不变。"
+    text = re.sub(
+        r"^(?:把日期|日期|时间)?(?:换成|改成|改为|只看|换到|调整为|换为)?", "", text
+    )
+    span = date_range(text, today, standalone=True)
+    if span:
+        return [d.isoformat() for d in span], "已更新日期，其他筛选条件不变。"
 
 
 def plan_search(question, context, today, planner=cloud_plan, storage=None):
@@ -446,6 +425,18 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
         if engine == MODEL:
             names = "、".join(region["area"] or region["city"])
             reply = f"按{names}筛选活动。"
+    span = date_range(question, today)
+    if span:
+        dates = [d.isoformat() for d in span]
+        if engine == MODEL and changes.get("dates") != dates:
+            reply = "已按指定日期筛选活动。"
+        changes["dates"] = dates
+        if (
+            "周末" in question
+            and span[0].weekday() >= 5
+            and (span[1] - span[0]).days <= 1
+        ):
+            changes.pop("day", None)
     if CLEAR_DATE.search(question) or re.search(
         "不限于本周|所有周末|每个周末", question
     ):
