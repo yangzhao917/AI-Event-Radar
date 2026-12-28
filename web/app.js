@@ -167,12 +167,19 @@ function source() {
 }
 function shortcutDates(range, today) {
   if (range === "all") return ["", ""];
+  if (range === "today") return [today, today];
   // The server supplies the Shanghai calendar day. Avoid browser timezone shifts.
   const end = new Date(today + "T00:00:00Z");
   if (range === "month") end.setUTCMonth(end.getUTCMonth() + 1, 0);
   else {
-    const days = range === "week" ? (7 - end.getUTCDay()) % 7 : 6;
-    end.setUTCDate(end.getUTCDate() + days);
+    const daysToSunday = (7 - end.getUTCDay()) % 7;
+    end.setUTCDate(end.getUTCDate() + daysToSunday);
+    if (range === "nextWeek") {
+      end.setUTCDate(end.getUTCDate() + 1);
+      const monday = end.toISOString().slice(0, 10);
+      end.setUTCDate(end.getUTCDate() + 6);
+      return [monday, end.toISOString().slice(0, 10)];
+    }
   }
   return [today, end.toISOString().slice(0, 10)];
 }
