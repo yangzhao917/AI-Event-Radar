@@ -180,6 +180,9 @@ ENDPOINT = "https://api.atomclub.cn/v1/chat/completions"
 LOG = logging.getLogger(__name__)
 # DeepSeek enforces the shared context limit using the actual prompt token count.
 MAX_OUTPUT_TOKENS = 393_216
+MAX_TOPICS = 12
+MAX_TERMS_PER_TOPIC = 4
+MAX_SEARCH_TERMS = MAX_TOPICS * MAX_TERMS_PER_TOPIC
 
 
 class InputTooLong(ValueError):
@@ -219,7 +222,7 @@ changes 只包含本轮要更新的筛选组，同组多选为或，不同组为
 可另用 dates 指定开场日期闭区间 [YYYY-MM-DD,YYYY-MM-DD]，exclude 布尔值排除营销推广。
 条件取消用空数组，取消日期用 ["",""]。未提及的组不写。城市变更只改城市。只有明确要求人工评级时使用评级。
 平台默认收录 AI 活动。“AI”“人工智能”“Artificial Intelligence”本身不代表技术方向、商业方向、活动类型或关键词。泛问时不要列举全部标签，也不要清空已有主题。例：“本周有哪些 AI 活动”只改 dates；“上海免费人工智能沙龙”只改 city、fee、kind。明确指定 Agent、AI 编程、AI 创业等才使用相应分类，不重复添加同义关键词。
-技术沙龙用沙龙，不附加技术交流。具体主题必须在顶层 keywords 中保留，逐字提取当前请求中的原始主题，最多四个，保持原文和顺序，不要生成同义词、翻译、上下位词或重复当前条件。服务端统一扩展同义词。没有则省略，明确清除用空数组。
+技术沙龙用沙龙，不附加技术交流。具体主题必须在顶层 keywords 中保留，逐字提取当前请求中的原始主题，最多{MAX_TOPICS}个，保持原文和顺序，不要生成同义词、翻译、上下位词或重复当前条件。服务端统一扩展同义词。没有则省略，明确清除用空数组。
 回复只解释筛选，不编造场次、结果数量、报名状态或联网操作。"""
     messages = [
         {"role": "system", "content": instruction},
@@ -307,7 +310,9 @@ def validated_changes(result):
     keywords = result.get("keywords", result["changes"].get("keywords"))
     if isinstance(keywords, list):
         changes["keywords"] = [
-            w.strip()[:40] for w in keywords[:4] if isinstance(w, str) and w.strip()
+            w.strip()[:40]
+            for w in keywords[:MAX_SEARCH_TERMS]
+            if isinstance(w, str) and w.strip()
         ]
     return changes
 
@@ -401,7 +406,7 @@ TOPIC_GROUPS = (
 )
 LITERAL_TOPIC = re.compile(r"关键词|标题|原文|精确匹配|不要扩展|不扩展")
 SUBJECT = re.compile(
-    r"(?:关于|围绕)\s*([^，。？！,?!]{1,40}?)(?:相关)?的\s*(?:AI\s*)?活动",
+    r"(?:关于|围绕)\s*([^，。？！,?!]{1,500}?)(?:相关)?的\s*(?:AI\s*)?活动",
     re.IGNORECASE,
 )
 
@@ -461,6 +466,7 @@ def stable_topics(question, changes):
                 end = start + len(word)
 
     groups = []
+    seen = set()
     for term in terms:
         term = term.strip()
         if not term:
@@ -472,10 +478,19 @@ def stable_topics(question, changes):
         ):
             continue
         group = (term,) if literal else TOPIC_ALIASES.get(topic_key(term), (term,))
-        if group not in groups:
+        key = topic_key(group[0])
+        if key not in seen:
+            seen.add(key)
             groups.append(group)
-    # Reserve one slot for every explicit subject before filling in aliases.
-    return [group[i] for i in range(4) for group in groups if i < len(group)][:4]
+            if len(groups) == MAX_TOPICS:
+                break
+    # Apply the expansion budget per topic. Keep primary names first in links.
+    return [
+        group[i]
+        for i in range(MAX_TERMS_PER_TOPIC)
+        for group in groups
+        if i < len(group)
+    ]
 
 
 CLEAR_DATE = re.compile(

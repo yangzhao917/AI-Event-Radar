@@ -68,6 +68,8 @@ function countClick(a, item, kind) {
     if (e.button === 1) hit();
   });
 }
+// Match MAX_SEARCH_TERMS in scripts/conversation.py, including aliases.
+const maxSearchTerms = 48;
 const initialTab = location.hash.slice(1).split("&", 1)[0];
 const initialRun = new URLSearchParams(location.search).get("run");
 let state,
@@ -500,7 +502,7 @@ function restoreSearch() {
   const order = params.get("sort");
   sort.value = [...sort.options].some((o) => o.value === order) ? order : "date";
   keyword.value = (text.get("q") || "").slice(0, 500);
-  topics = [...new Set(text.getAll("topic").filter(Boolean))].slice(0, 4)
+  topics = [...new Set(text.getAll("topic").filter(Boolean))].slice(0, maxSearchTerms)
     .map((topic) => [...topic].slice(0, 500).join(""));
 }
 

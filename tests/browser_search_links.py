@@ -47,6 +47,7 @@ def run(browser):
         busy=False,
     )
     calls, chats, errors = [], [], []
+    topics = [f"主题{i}" for i in range(46)] + ["Agent", "AI + & #"]
 
     def route(req):
         path = urlsplit(req.request.url).path
@@ -69,7 +70,7 @@ def run(browser):
             return req.fulfill(
                 json=dict(
                     changes=dict(
-                        area=["湖北"], dates=WEEK, keywords=["Agent", "AI + & #"]
+                        area=["湖北"], dates=WEEK, keywords=topics
                     ),
                     reset=False,
                     reply="已筛选",
@@ -106,7 +107,7 @@ def run(browser):
         page.get_by_label("关键词").fill("AI + & #")
     url = page.url
     expected = calls[-1]
-    assert expected["topics"] == ["Agent", "AI + & #"]
+    assert expected["topics"] == topics
     assert "question" not in url and "topic=" in urlsplit(url).fragment
     assert "q=" not in urlsplit(url).query
     for width in (375, 1440):

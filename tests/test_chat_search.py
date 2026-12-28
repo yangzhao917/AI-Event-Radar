@@ -357,7 +357,15 @@ class ChatSearchTests(unittest.TestCase):
             (
                 "关于人工智能安全或灵巧手的活动",
                 [],
-                ["人工智能安全", "机器人灵巧手", "AI安全", "灵巧手"],
+                [
+                    "人工智能安全",
+                    "机器人灵巧手",
+                    "AI安全",
+                    "灵巧手",
+                    "AI 安全",
+                    "dexterous hand",
+                    "AI Safety",
+                ],
             ),
             ("关于医疗知识图谱的活动", ["知识图谱", "医疗AI"], ["医疗知识图谱"]),
             ("查一下Foo或Bar活动", ["bar", "FOO", "foo", "FooBar"], ["Foo", "Bar"]),
@@ -365,6 +373,38 @@ class ChatSearchTests(unittest.TestCase):
             planner = Mock(return_value=dict(changes={}, keywords=words, reply=""))
             plan = plan_search(question, "", date.today(), planner)
             self.assertEqual(plan["changes"]["keywords"], expected, question)
+
+    def test_many_topics_keep_aliases_and_deduplicate_before_limit(self):
+        names = [
+            "人工智能安全",
+            "AI Safety",
+            "灵巧手",
+            "提示词工程",
+            "MCP",
+            "RAG",
+            "大模型安全",
+        ]
+        planner = Mock(return_value=dict(changes={}, reply=""))
+        question = "关于" + "、".join(names) + "的活动"
+        words = plan_search(question, "", date.today(), planner)["changes"]["keywords"]
+        self.assertEqual(len(words), 21)
+        for name in names + [
+            "dexterous hand",
+            "LLM Safety",
+            "retrieval-augmented generation",
+        ]:
+            self.assertEqual(words.count(name), 1)
+
+        terms = [f"生物计算专题{i:02d}" for i in range(13)]
+        planner = Mock(
+            return_value=dict(changes={}, keywords=[terms[0]] + terms, reply="")
+        )
+        for question in (
+            "找找" + "、".join(terms),
+            "关于" + "、".join(terms) + "的活动",
+        ):
+            result = plan_search(question, "", date.today(), planner)
+            self.assertEqual(result["changes"]["keywords"], terms[:12])
 
     def test_single_relaxation_counts(self):
         rows = [
