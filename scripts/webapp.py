@@ -268,6 +268,7 @@ def create_app(folder=None, seed=None, scheduler=True):
         if name not in (
             "index.html",
             "app.js",
+            "telemetry.js",
             "style.css",
             "radar.svg",
             "admin.css",

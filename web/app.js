@@ -49,36 +49,18 @@ document
 sessionStorage.removeItem("radarManager");
 if (location.hash.startsWith("#manage="))
   history.replaceState(null, "", location.pathname);
-function track(kind, details = {}) {
-  if (navigator.globalPrivacyControl || navigator.doNotTrack === "1") return;
-  fetch("/api/track", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind, ...details }),
-    keepalive: true,
-  }).catch(() => {});
+const metrics = window.radarMetrics;
+const track = (kind, data) => metrics?.track(kind, data);
+function activityAction(item, kind) {
+  finishKeywordSearch();
+  if (tab === "discover" && !snapshot) metrics?.expose(item.url);
+  track(kind, { url: item.url });
 }
-function view() {
-  let uid = crypto.randomUUID();
-  try {
-    const old = JSON.parse(localStorage.getItem("radarVisitor"));
-    if (old?.until > Date.now()) uid = old.uid;
-    else
-      localStorage.setItem(
-        "radarVisitor",
-        JSON.stringify({ uid, until: Date.now() + 90 * 86400000 }),
-      );
-  } catch {}
-  track("view", { uid });
-}
-if (
-  !navigator.globalPrivacyControl &&
-  navigator.doNotTrack !== "1" &&
-  crypto.randomUUID
-)
-  view();
+document
+  .querySelector("a.skill")
+  ?.addEventListener("click", () => track("skill_entry"));
 function countClick(a, item, kind) {
-  const hit = () => track(kind, { url: item.url });
+  const hit = () => activityAction(item, kind);
   a.addEventListener("click", hit);
   a.addEventListener("auxclick", (e) => {
     if (e.button === 1) hit();
@@ -142,6 +124,7 @@ const guard = (fn) => async (event) => {
   }
 };
 function reset() {
+  cancelKeywordSearch();
   filters = {};
   periodView = "全部";
   expandedCities = false;
@@ -335,17 +318,19 @@ function filterPanel() {
     ),
   );
 }
-function recordSearch() {
+function recordSearch(total, mode) {
   if (tab === "discover" && !snapshot)
     track("search", {
+      total,
+      mode,
       keyword: keyword.value || topics.join(" "),
       filters,
       period: periodView,
       exclude,
     });
 }
-function updateFilters(initial = false) {
-  if (!initial) recordSearch();
+function updateFilters(initial = false, mode = "filter") {
+  if (!initial) cancelKeywordSearch();
   if (tab === "discover" && !snapshot) {
     const params = new URLSearchParams();
     for (const key of ["area", "city", "site"])
@@ -361,7 +346,7 @@ function updateFilters(initial = false) {
   $("#filters details").open = !!open;
   $("#filters").scrollTop = scroll;
   if (!initial) pageSize = 30;
-  return render(initial);
+  return render(initial, initial ? null : mode);
 }
 function conditionList() {
   const choices = Object.entries(filters)
@@ -460,6 +445,7 @@ function eventCard(item, saved) {
     if (isSaved) urls.forEach((url) => all.delete(url));
     else all.set(item.url, item);
     localStorage.setItem("radarSaved", JSON.stringify([...all]));
+    activityAction(item, isSaved ? "unsave" : "save");
     if (tab === "saved") render();
     else card.replaceWith(eventCard(item, all));
   });
@@ -564,6 +550,7 @@ function eventCard(item, saved) {
   if (refs.length > 1) event.append(sources);
   event.append(details);
   card.append(date, event);
+  if (tab === "discover" && !snapshot) metrics?.watch(card, item.url);
   return card;
 }
 let searchRequest, typingTimer;
@@ -572,7 +559,7 @@ function stopSearch() {
   searchRequest?.abort();
   $(".results").removeAttribute("aria-busy");
 }
-async function render(initial = false) {
+async function render(initial = false, mode = null) {
   if (!state || tab === "history" || tab === "health") return;
   stopSearch();
   const remote = tab === "discover" && !snapshot;
@@ -619,12 +606,22 @@ async function render(initial = false) {
     }
     rows = page.items;
     total = page.total;
+    if (mode === "keyword" && keyword.value.trim()) {
+      pendingSearch = () => recordSearch(total, mode);
+      searchDelay = setTimeout(finishKeywordSearch, 740);
+    } else if (
+      mode &&
+      mode !== "keyword" &&
+      (mode === "ai" || conditionList().length || keyword.value.trim())
+    )
+      recordSearch(total, mode);
   } else {
     rows = results();
     total = rows.length;
   }
   const saved = favorites();
   $("output").textContent = total;
+  metrics?.clear();
   $("#rows").replaceChildren(
     ...rows.slice(0, pageSize).map((row) => eventCard(row, saved)),
   );
@@ -997,6 +994,8 @@ async function navigate(target, id = null) {
   if (state && target === tab && id === snapshot) return;
   stopSearch();
   state = null;
+  cancelKeywordSearch();
+  metrics?.clear();
   $("#rows").replaceChildren();
   $("#history").replaceChildren();
   $("#health").replaceChildren();
@@ -1113,13 +1112,24 @@ $("#more").onclick = () => {
   pageSize += 30;
   render();
 };
-let searchDelay;
-keyword.oninput = () => {
+let searchDelay, pendingSearch;
+function finishKeywordSearch() {
+  if (!pendingSearch) return;
   clearTimeout(searchDelay);
-  if (keyword.value.trim()) searchDelay = setTimeout(recordSearch, 900);
+  const send = pendingSearch;
+  pendingSearch = null;
+  send();
+}
+function cancelKeywordSearch() {
+  clearTimeout(searchDelay);
+  pendingSearch = null;
+}
+keyword.oninput = () => {
+  cancelKeywordSearch();
+
   stopSearch();
   pageSize = 30;
-  typingTimer = setTimeout(() => render(), 160);
+  typingTimer = setTimeout(() => render(false, "keyword"), 160);
 };
 sort.onchange = () => {
   pageSize = 30;
@@ -1167,7 +1177,7 @@ $("#chat").onsubmit = guard(async (e) => {
       else filters[k] = v;
     }
     if (data.changes.city && !data.changes.area) filters.area = [];
-    const count = await updateFilters();
+    const count = await updateFilters(false, "ai");
     if (version !== chatVersion) return;
     if (count == null) {
       answer.textContent = "查询已中断，请重试。";

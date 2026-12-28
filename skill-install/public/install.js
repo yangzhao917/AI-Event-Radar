@@ -10,6 +10,9 @@ function enableCopy(button, source, result, message) {
     try {
       await navigator.clipboard.writeText(source.textContent.trim());
       status.textContent = message;
+      window.radarMetrics?.track(
+        button === "#copy" ? "skill_copy" : "skill_cli",
+      );
     } catch {
       const range = document.createRange();
       range.selectNodeContents(source);
@@ -32,3 +35,14 @@ enableCopy(
   "#cli-status",
   "已复制。请在终端或 Agent 中执行。",
 );
+
+for (const [element, kind] of [
+  [codex, "skill_codex"],
+  [document.querySelector("a[download]"), "skill_zip"],
+  [document.querySelector('a[href="SKILL.md"]'), "skill_read"],
+]) {
+  element.addEventListener("click", () => window.radarMetrics?.track(kind));
+  element.addEventListener("auxclick", (e) => {
+    if (e.button === 1) window.radarMetrics?.track(kind);
+  });
+}

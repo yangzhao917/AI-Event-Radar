@@ -362,3 +362,77 @@ footer {
     padding-inline: 8px;
   }
 }
+.stage {
+  display: grid;
+  grid-template-columns: 5.5em minmax(32px, 1fr) 3em 4.5em;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  font-size: 14px;
+}
+.stage meter {
+  height: 18px;
+}
+.stage b,
+.stage small {
+  text-align: right;
+}
+#activities {
+  overflow: auto;
+  max-height: 480px;
+}
+#activities td:first-child,
+#paths td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 185px;
+}
+#activities td:first-child {
+  max-width: 410px;
+}
+#activities th,
+#activities td {
+  padding: 10px 8px;
+}
+#activities th {
+  position: sticky;
+  top: 0;
+  background: #f5f8f6;
+}
+#depthNote {
+  margin-bottom: 14px;
+}
+#engagement strong {
+  font-size: 23px;
+}
+#funnel + p,
+#retention + p,
+#paths + p,
+#files,
+#activities + p {
+  margin-top: 16px;
+}
+@media (max-width: 580px) {
+  .stage {
+    gap: 4px;
+    font-size: 13px;
+  }
+  #engagement strong {
+    font-size: 19px;
+  }
+}
+
+.breakdown {
+  margin-top: 14px;
+  border-top: 1px solid #e0e8e3;
+  padding-top: 12px;
+}
+.breakdown summary {
+  color: #006232;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.breakdown h4 {
+  margin-bottom: 4px;
+}

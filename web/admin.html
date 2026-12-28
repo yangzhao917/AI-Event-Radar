@@ -74,6 +74,55 @@
           <p><b>●</b> 浏览量 PV　<span class="uv">●</span> 独立访客 UV</p>
           <div id="trend"></div>
         </article>
+        <h2>浏览与互动</h2>
+        <div id="engagement" class="grid"></div>
+        <p id="depthNote"></p>
+        <div class="grid tables">
+          <article>
+            <h3>访问 → 报名点击 · 独立访客</h3>
+            <div id="funnel"></div>
+            <p id="signupSummary"></p>
+            <details class="breakdown">
+              <summary>报名前的行为与完整路径</summary>
+              <div id="beforeSignup"></div>
+              <p>
+                按所选时段首次报名点击划分。查看和收藏只匹配同一场活动，各行可能重叠。
+              </p>
+              <h4>包含搜索、查看和收藏的完整路径</h4>
+              <div id="orderedSteps"></div>
+              <p>
+                仅统计按顺序走完各步的人，供分析长路径使用。直接报名同样计入上方转化率。
+              </p>
+            </details>
+          </article>
+          <article>
+            <h3>访客留存</h3>
+            <div id="retention"></div>
+            <p>
+              按回访日筛选，仅计算已结束的自然日。分母为对应天数前首次访问活动列表的访客。暂无完整观察日时显示“待观察”。
+            </p>
+          </article>
+          <article>
+            <h3>常见访问路径 · 次</h3>
+            <div id="paths"></div>
+            <p>
+              连续相同动作合并，展示前六步。操作间隔超过 30 分钟开始新会话。
+            </p>
+          </article>
+          <article>
+            <h3>Skill 安装与下载</h3>
+            <div id="skill"></div>
+            <p id="files"></p>
+          </article>
+        </div>
+        <article>
+          <h3>活动表现 · 前 15 场</h3>
+          <div id="activities"></div>
+          <p>
+            同页同场只计一次曝光。卡片至少一半可见并持续 1
+            秒，或发生主动操作时计入。点击率按曝光中打开原文或报名入口的比例计算。
+          </p>
+        </article>
         <h2>内容与受众</h2>
         <div id="ranks" class="grid"></div>
         <h2>AI 用量与费用</h2>
@@ -92,7 +141,8 @@
           </article>
         </div>
         <footer>
-          PV 按活动首页加载计数，新版 UV
+          行为分析从新埋点启用时开始，旧记录无法补齐行为路径。PV
+          按活动首页加载计数，新版 UV
           按所选时段内的匿名浏览器标识去重。地域为离线 IP
           库估算，报名点击仅代表打开入口。请求日志保留 30
           天，匿名行为及模型用量保留 90 天，每日汇总长期保留。

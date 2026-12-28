@@ -21,6 +21,17 @@ function reset() {
     "routes",
     "stamp",
     "coverage",
+    "engagement",
+    "depthNote",
+    "funnel",
+    "beforeSignup",
+    "signupSummary",
+    "orderedSteps",
+    "retention",
+    "paths",
+    "skill",
+    "files",
+    "activities",
   ])
     $("#" + id).replaceChildren();
   $("#login").hidden = false;
@@ -165,6 +176,110 @@ function table(id, head, rows) {
   }
   $(id).replaceChildren(rows.length ? table : el("p", "这段时间暂无记录"));
 }
+function rate(n, total) {
+  return total ? ((100 * n) / total).toFixed(1) + "%" : "—";
+}
+function showBehavior(d) {
+  const b = d.behavior,
+    e = b.engagement;
+  cards("#engagement", [
+    ["活动曝光", d.impressions],
+    ["活动点击率", rate(b.clicks, d.impressions)],
+    ["收藏 / 取消", format(d.saves) + " / " + format(d.unsaves)],
+    ["无结果搜索", d.empty_searches + " / " + d.measured_searches],
+    ["平均活跃停留", e.measured ? e.avg_seconds + " 秒" : "—"],
+    ["平均滚动深度", e.measured ? e.avg_depth + "%" : "—"],
+  ]);
+  $("#depthNote").textContent =
+    "已回传进度的 " +
+    e.measured +
+    " 次首页浏览中，" +
+    e.half +
+    " 次滚动过半，" +
+    e.bottom +
+    " 次到达 90%。仅统计前台活跃时间，连续 60 秒无操作后暂停。";
+  const f = b.funnel;
+  $("#signupSummary").textContent =
+    "首次点击报名前，" +
+    f.without_save +
+    " 人未收藏该活动，其中 " +
+    f.direct +
+    " 人没有搜索或查看原文，直接点击报名。";
+  table(
+    "#beforeSignup",
+    ["报名前的行为", "访客数"],
+    [
+      ["搜索或筛选过", f.after_search],
+      ["查看过该场原文", f.after_open],
+      ["收藏过该场", f.after_save],
+      ["未收藏该场", f.without_save],
+    ],
+  );
+  function stages(selector, steps) {
+    $(selector).replaceChildren(
+      ...steps.map(([name, n], i) => {
+        const row = el("div");
+        row.className = "stage";
+        row.append(
+          el("span", name),
+          meter(n, steps[0][1]),
+          el("b", format(n)),
+          el("small", i ? rate(n, steps[i - 1][1]) : "上步转化"),
+        );
+        return row;
+      }),
+    );
+  }
+  stages("#funnel", [
+    ["访问", f.visits],
+    ["报名点击", f.signups],
+  ]);
+  stages("#orderedSteps", [
+    ["访问", b.funnel.visits],
+    ["搜索或筛选", b.funnel.searches],
+    ["查看原文", b.funnel.opens],
+    ["收藏", b.funnel.saves],
+    ["报名点击", f.full_path],
+  ]);
+  table(
+    "#retention",
+    ["回访日", "首访人数", "回访人数", "留存率"],
+    b.retention.map((x) => [
+      x.n === 1 ? "次日" : "第 " + x.n + " 天",
+      x.eligible,
+      x.returned,
+      x.eligible ? rate(x.returned, x.eligible) : "待观察",
+    ]),
+  );
+  table(
+    "#paths",
+    ["行为顺序", "会话数"],
+    b.paths.map((x) => [x.label, x.n]),
+  );
+  table(
+    "#skill",
+    ["行为", "次数", "访客数"],
+    b.skill.map((x) => [x.label, x.n, x.uv]),
+  );
+  $("#files").textContent =
+    "服务器成功响应 ZIP " +
+    b.downloads.zip +
+    " 次，SKILL.md " +
+    b.downloads.manifest +
+    " 次，包含直接请求和自动工具。无法确认本地安装是否完成。";
+  table(
+    "#activities",
+    ["活动", "曝光", "去重点击", "点击率", "收藏", "报名点击"],
+    b.activities.map((x) => [
+      x.label,
+      x.impressions,
+      x.clicks,
+      rate(x.clicks, x.impressions),
+      x.saves,
+      x.joins,
+    ]),
+  );
+}
 function visitors(d) {
   const historical = d.legacy_uv || 0;
   const current = d.uv - historical;
@@ -216,8 +331,13 @@ async function load() {
       return bar;
     }),
   );
+  showBehavior(d);
   $("#ranks").replaceChildren(
     ...[
+      ["访问来源 · 浏览量", "sources"],
+      ["搜索方式", "modes"],
+      ["无结果搜索标签", "misses"],
+      ["收藏最多", "favorites"],
       ["热门活动", "events"],
       ["热门报名入口", "joins"],
       ["搜索城市", "cities"],
@@ -225,7 +345,7 @@ async function load() {
       ["热门筛选条件", "filters"],
       ["访客所在国家或地区", "regions"],
       ["访问设备", "devices"],
-    ].map(([title, key]) => rank(title, d[key])),
+    ].map(([title, key]) => rank(title, d[key] || d.behavior[key])),
   );
   cards("#models", [
     ["搜索调用", d.chats],

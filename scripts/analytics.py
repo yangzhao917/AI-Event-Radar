@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
+from . import behavior
 from .events import TZ
 from .global_events import PLACES
 from .search import LABELS, OPTIONS, RULES
@@ -44,6 +45,7 @@ def now():
 def install(storage):
     with storage.db() as db:
         db.execute(SCHEMA)
+        db.execute(behavior.SCHEMA)
 
 
 def ingest(db, path=ACCESS):
@@ -112,7 +114,7 @@ def summary(db, span):
     FROM radar_inference WHERE at>=%s AND at<%s""",
         span,
     ).fetchone()
-    return dict(**access, **actions, **ai)
+    return dict(**access, **actions, **ai, **behavior.totals(db, span))
 
 
 def maintain(db, today):
@@ -169,6 +171,7 @@ def report(db, period):
     )
     span = start, end
     result = summary(db, span)
+    result["behavior"] = behavior.report(db, span, today)
     result["start"] = str(start)
     result["end"] = str(end - timedelta(days=1))
     for name, field, kind in [
@@ -300,6 +303,8 @@ def search_tags(data):
 
 
 def action(db, data, ip, agent):
+    if "events" in data:
+        return behavior.batch(db, data, ip, agent)
     kind = data.get("kind")
     visitor = hardware = area = title = words = cities = facets = None
     if kind == "view":
@@ -324,7 +329,7 @@ def action(db, data, ip, agent):
     else:
         raise ValueError()
     db.execute(
-        "INSERT INTO radar_actions VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        "INSERT INTO radar_actions(at,kind,visitor,device,region,title,keywords,cities,facets) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (now(), kind, visitor, hardware, area, title, words, cities, facets),
     )
 
