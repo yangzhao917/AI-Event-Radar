@@ -1,0 +1,160 @@
+"""Run with PYTHONPATH=. python3 tests/browser_search_links.py (Playwright + Chrome)."""
+
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright, expect
+
+from scripts.event_query import query
+from scripts.radar_cache import views
+from scripts.regions import AREA_OPTIONS
+from scripts.search import LABELS, OPTIONS, RATINGS, UNKNOWN
+
+ROOT = Path(__file__).resolve().parents[1] / "web"
+BASE = "http://localhost/"
+WEEK = ["2026-12-29", "2027-01-03"]
+
+
+def run(browser):
+    rows = []
+    for city, fee, day in [
+        ("武汉", "免费", "2026-12-31"),
+        ("襄阳", "收费", "2027-01-04"),
+    ]:
+        tags = {k: [UNKNOWN] for k in LABELS}
+        tags.update(
+            area=["湖北"], city=[city], site=["联谱"], fee=[fee], tech=["Agent"]
+        )
+        rows.append(
+            dict(
+                tags=tags,
+                url="https://example.org/" + city,
+                text="Agent AI + & #",
+                date=day,
+                ended=False,
+                evidence={},
+            )
+        )
+    data = dict(
+        items=rows,
+        labels=LABELS,
+        ratings=RATINGS,
+        unknown=UNKNOWN,
+        options=dict(OPTIONS, area=AREA_OPTIONS),
+        history=[],
+        health=[],
+        today=WEEK[0],
+        busy=False,
+    )
+    calls, chats, errors = [], [], []
+
+    def route(req):
+        path = urlsplit(req.request.url).path
+        if path == "/api/state":
+            view = "saved" if "view=saved" in req.request.url else "discover"
+            return req.fulfill(json=views(data)[view])
+        if path == "/api/events":
+            calls.append(req.request.post_data_json)
+            return req.fulfill(json=query(rows, calls[-1]))
+        if path == "/api/chat":
+            chats.append(req.request.post_data_json)
+            return req.fulfill(
+                json=dict(
+                    changes=dict(
+                        area=["湖北"], dates=WEEK, keywords=["Agent", "AI + & #"]
+                    ),
+                    reset=False,
+                    reply="已筛选",
+                )
+            )
+        if path.startswith("/api/"):
+            return req.fulfill(json={})
+        req.fulfill(path=ROOT / (path[1:] or "index.html"))
+
+    def open_page(url, width):
+        page = browser.new_page(
+            viewport=dict(width=width, height=850), timezone_id="America/Los_Angeles"
+        )
+        page.set_default_timeout(5000)
+        page.route("**/*", route)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(url)
+        page.wait_for_selector("#filters .group", state="attached")
+        return page
+
+    def active(page, name):
+        expect(page.locator("#dateShortcuts [aria-pressed=true]")).to_have_text(name)
+
+    page = open_page(BASE, 1280)
+    page.locator("#chat input").fill("湖北本周，仅用于测试的原始对话")
+    page.locator("#chat button").click()
+    expect(page.locator("output")).to_have_text("1")
+    active(page, "本周")
+    page.get_by_label("费用 免费", exact=True).click()
+    expect(page.locator("#chosen")).to_contain_text("免费")
+    with page.expect_response("**/api/events"):
+        page.get_by_label("排序").select_option("new")
+    with page.expect_response("**/api/events"):
+        page.get_by_label("关键词").fill("AI + & #")
+    url = page.url
+    expected = calls[-1]
+    assert expected["topics"] == ["Agent", "AI + & #"]
+    assert "question" not in url and "topic=" in urlsplit(url).fragment
+    assert "q=" not in urlsplit(url).query
+    for width in (375, 1440):
+        other = open_page(url, width)
+        assert calls[-1] == expected and len(chats) == 1
+        active(other, "本周")
+        expect(other.locator("output")).to_have_text("1")
+        expect(other.get_by_label("排序")).to_have_value("new")
+        expect(other.get_by_label("关键词")).to_have_value("AI + & #")
+        assert other.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        other.close()
+
+    page.reload()
+    active(page, "本周")
+    assert calls[-1] == expected
+    page.locator("#reset").click()
+    expect(page.locator("output")).to_have_text("2")
+    assert page.url == BASE
+    for label, value in zip(["开始日期", "结束日期"], WEEK):
+        with page.expect_response("**/api/events"):
+            page.get_by_label(label, exact=True).fill(value)
+    active(page, "本周")
+    data["today"] = "2027-01-05"
+    page.reload()
+    expect(page.locator("output")).to_have_text("1")
+    assert calls[-1]["dates"] == WEEK
+    expect(page.locator("#dateShortcuts [aria-pressed=true]")).to_have_count(0)
+    page.close()
+
+    data["today"] = "2027-01-31"
+    page = open_page(BASE + "?area=湖北&from=2027-02-30&sort=bad", 1280)
+    active(page, "不限日期")
+    expect(page.get_by_label("排序")).to_have_value("date")
+    for name in ["今天", "本周", "本月", "下周", "不限日期"]:
+        page.get_by_role("button", name=name, exact=True).click()
+        active(page, name)
+        page.reload()
+        active(page, name)
+    page.close()
+    page = open_page(
+        BASE
+        + "?area=湖北&city=宜昌&fee=免费&fee=收费&exclude=1&status=未结束&from=2026-12-01",
+        375,
+    )
+    expect(page.locator("output")).to_have_text("0")
+    assert calls[-1]["filters"] == {
+        "area": ["湖北"],
+        "city": ["宜昌"],
+        "fee": ["免费", "收费"],
+    }
+    assert calls[-1]["exclude"] and calls[-1]["period"] == "未结束"
+    assert calls[-1]["dates"] == ["2026-12-01", ""]
+    page.close()
+    assert not errors, errors
+
+
+if __name__ == "__main__":
+    with sync_playwright() as playwright:
+        run(playwright.chromium.launch(channel="chrome", headless=True))

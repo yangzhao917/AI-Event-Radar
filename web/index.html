@@ -87,6 +87,7 @@
                 ><input
                   type="search"
                   placeholder="搜索活动标题、主办方或关键词…"
+                  maxlength="500"
                   aria-label="关键词"
               /></label>
               <select aria-label="排序">
@@ -97,6 +98,10 @@
                 <option>嘉宾资历</option>
                 <option>人脉价值</option>
               </select>
+              <button id="copySearch" type="button" aria-label="复制筛选链接"
+                title="复制筛选链接，包含关键词和主题" hidden>
+                <i data-icon="link"></i><span aria-live="polite">复制链接</span>
+              </button>
             </div>
             <div id="dateShortcuts" class="switches" role="group" aria-label="开场日期">
               <button data-range="all">不限日期</button>

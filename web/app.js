@@ -1,6 +1,8 @@
 "use strict";
 const $ = (selector) => document.querySelector(selector);
 const paths = {
+  link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7",
+  check: "M4 12l5 5L20 6",
   install: "M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
   pulse: "M2 12h5l3-9 4 18 3-9h5",
   calendar:
@@ -66,11 +68,11 @@ function countClick(a, item, kind) {
     if (e.button === 1) hit();
   });
 }
+const initialTab = location.hash.slice(1).split("&", 1)[0];
+const initialRun = new URLSearchParams(location.search).get("run");
 let state,
-  tab = ["health", "history", "saved"].includes(location.hash.slice(1))
-    ? location.hash.slice(1)
-    : "discover",
-  snapshot = null,
+  tab = ["health", "history", "saved"].includes(initialTab) ? initialTab : "discover",
+  snapshot = tab === "discover" && /^[1-9]\d{0,14}$/.test(initialRun) ? Number(initialRun) : null,
   filters = {},
   dates = ["", ""],
   dateShortcut = "all",
@@ -192,6 +194,21 @@ for (const button of dateButtons) {
     dates = shortcutDates(dateShortcut, state.today);
     updateFilters();
   };
+}
+function setDateRange(bounds, preferred) {
+  dates = bounds;
+  const matches = [...dateButtons]
+    .map((button) => button.dataset.range)
+    .filter((range) =>
+      shortcutDates(range, state.today).every((d, i) => d === dates[i]),
+    );
+  dateShortcut = matches.includes(preferred) ? preferred : matches[0] || null;
+}
+function requestedShortcut(question) {
+  if (/下个?(周|星期|礼拜)/.test(question)) return "nextWeek";
+  if (/(本|这)个?(周|星期|礼拜)/.test(question)) return "week";
+  if (/(本|这)个?月/.test(question)) return "month";
+  if (/今天|今日/.test(question)) return "today";
 }
 function syncDateButtons() {
   for (const button of dateButtons) {
@@ -361,7 +378,7 @@ function filterPanel(facets) {
         input.setAttribute("aria-label", i ? "结束日期" : "开始日期");
         input.onchange = () => {
           dates[i] = input.value;
-          dateShortcut = dates.some(Boolean) ? null : "all";
+          setDateRange(dates);
           syncDateButtons();
           pageSize = 30;
           render();
@@ -406,17 +423,92 @@ function recordSearch(total, mode) {
       exclude,
     });
 }
+// URLs contain applied filters, never the original chat or bookmarked events.
+// Keep free text in the fragment so it is not sent with the page request.
+function syncSearchUrl() {
+  if (!state || !["discover", "saved"].includes(tab)) return;
+  const params = new URLSearchParams();
+  const text = new URLSearchParams();
+  if (snapshot) params.set("run", snapshot);
+  for (const key of Object.keys(state.labels))
+    for (const value of filters[key] || []) params.append(key, value);
+  if (periodView !== "全部") params.set("status", periodView);
+  if (dates[0]) params.set("from", dates[0]);
+  if (dates[1]) params.set("to", dates[1]);
+  if (dateShortcut && dateShortcut !== "all") params.set("range", dateShortcut);
+  if (exclude) params.set("exclude", "1");
+  if (sort.value !== "date") params.set("sort", sort.value);
+  if (keyword.value) text.set("q", keyword.value);
+  for (const topic of topics) text.append("topic", topic);
+  const fragment = [tab === "saved" ? "saved" : "", text.toString()]
+    .filter(Boolean)
+    .join("&");
+  const url =
+    location.pathname +
+    (params.size ? "?" + params : "") +
+    (fragment ? "#" + fragment : "");
+  if (url !== location.pathname + location.search + location.hash)
+    history.replaceState(null, "", url);
+}
+function restoreSearch() {
+  const params = new URLSearchParams(location.search);
+  const text = new URLSearchParams(location.hash.slice(1));
+  const localRows = tab === "saved" || snapshot ? source() : [];
+  for (const key of Object.keys(state.labels)) {
+    if (!params.has(key)) continue;
+    const supported = new Set(state.options[key] || []);
+    for (const row of localRows)
+      for (const value of row.tags?.[key] || []) supported.add(value);
+    if (key === "area")
+      for (const area of state.knownAreas || []) supported.add(area);
+    if (key === "site")
+      state.health.forEach((page) => supported.add(page.site));
+    supported.add(state.unknown);
+    // City choices come from the current snapshot. An older link may refer to
+    // a city with no current events. Dropping it would broaden the search.
+    const values = [...new Set(params.getAll(key))]
+      .filter((value) => supported.has(value) ||
+        (key === "city" && /^[\p{L}\p{M} ·-]{1,40}$/u.test(value) && value.trim()))
+      .slice(0, 500);
+    if (values.length) filters[key] = values;
+  }
+  const status = params.get("status");
+  if (tab === "discover" && !snapshot && ["未结束", "近30天已结束"].includes(status))
+    periodView = status;
+  const bounds = ["from", "to"].map((key) => {
+    const value = params.get(key);
+    if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return "";
+    const day = new Date(value + "T00:00:00Z");
+    return Number.isFinite(day.getTime()) && day.toISOString().startsWith(value) ? value : "";
+  });
+  setDateRange(bounds, params.get("range"));
+  exclude = params.get("exclude") === "1";
+  const order = params.get("sort");
+  sort.value = [...sort.options].some((o) => o.value === order) ? order : "date";
+  keyword.value = (text.get("q") || "").slice(0, 500);
+  topics = [...new Set(text.getAll("topic").filter(Boolean))].slice(0, 4)
+    .map((topic) => [...topic].slice(0, 40).join(""));
+}
+
+let copyTimer;
+const copySearch = $("#copySearch");
+copySearch.onclick = async () => {
+  syncSearchUrl();
+  try {
+    await navigator.clipboard.writeText(location.href);
+    $("#copySearch svg").replaceWith(icon("check"));
+    $("#copySearch span").textContent = "已复制";
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+      $("#copySearch svg").replaceWith(icon("link"));
+      $("#copySearch span").textContent = "复制链接";
+    }, 1800);
+  } catch {
+    window.prompt("请复制筛选链接", location.href);
+  }
+};
 function updateFilters(initial = false, mode = "filter") {
   if (!initial) cancelKeywordSearch();
-  if (tab === "discover" && !snapshot) {
-    const params = new URLSearchParams();
-    for (const key of ["area", "city", "site"])
-      for (const value of filters[key] || []) params.append(key, value);
-    if (periodView !== "全部") params.set("status", periodView);
-    const query = params.size ? "?" + params : "";
-    if (location.search !== query)
-      history.replaceState(null, "", location.pathname + query);
-  }
   syncDateButtons();
   if (!initial) pageSize = 30;
   return render(initial, initial ? null : mode);
@@ -662,6 +754,7 @@ function stopSearch() {
 async function render(initial = false, mode = null) {
   if (!state || tab === "history" || tab === "health") return;
   stopSearch();
+  syncSearchUrl();
   const remote = tab === "discover" && !snapshot;
   let rows, total, alternatives, facets;
   if (remote) {
@@ -996,28 +1089,11 @@ async function load() {
     throw e;
   }
   if (request.signal.aborted) return;
-  if (firstView && tab === "discover" && !snapshot) {
-    const params = new URLSearchParams(location.search);
-    for (const key of ["area", "city", "site"]) {
-      const supported = new Set(
-        data.options[key] || data.items.flatMap((item) => item.tags[key] || []),
-      );
-      if (key === "area")
-        for (const area of data.knownAreas || []) supported.add(area);
-      supported.add(data.unknown);
-      if (key === "site")
-        data.health.forEach((page) => supported.add(page.site));
-      const selected = params
-        .getAll(key)
-        .filter((value) => supported.has(value));
-      if (selected.length) filters[key] = selected;
-    }
-    const status = params.get("status");
-    if (["未结束", "近30天已结束"].includes(status)) periodView = status;
-  }
-  firstView = false;
   state = data;
-  if (dateShortcut) dates = shortcutDates(dateShortcut, state.today);
+  if (firstView && ["discover", "saved"].includes(tab)) restoreSearch();
+  else setDateRange(dates, dateShortcut);
+  firstView = false;
+  copySearch.hidden = tab !== "discover";
   const entering = !$("#loading").hidden;
   $("#loading").hidden = true;
   busy(state.busy);
@@ -1228,6 +1304,7 @@ function cancelKeywordSearch() {
   pendingSearch = null;
 }
 keyword.oninput = () => {
+  syncSearchUrl();
   cancelKeywordSearch();
 
   stopSearch();
@@ -1278,8 +1355,7 @@ $("#chat").onsubmit = guard(async (e) => {
     if (data.reset) clearConditions();
     for (const [k, v] of Object.entries(data.changes)) {
       if (k === "dates") {
-        dates = v;
-        dateShortcut = dates.some(Boolean) ? null : "all";
+        setDateRange(v, requestedShortcut(question));
       } else if (k === "keywords") {
         topics = v;
         keyword.value = "";
@@ -1306,6 +1382,8 @@ $("#chat").onsubmit = guard(async (e) => {
     thread.scrollTop = thread.scrollHeight;
   }
 });
+// Pasting another link that only changes the fragment does not reload the page.
+window.addEventListener("hashchange", () => location.reload());
 window.addEventListener("storage", () => {
   if (state && tab === "saved") guard(load)();
   else if (state) render();

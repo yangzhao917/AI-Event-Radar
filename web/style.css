@@ -372,6 +372,26 @@ aside {
   flex-wrap: wrap;
   min-width: 0;
 }
+#copySearch {
+  color: var(--green);
+  font-size: 14px;
+  white-space: nowrap;
+  gap: 5px;
+}
+@media (max-width: 1100px) {
+  #copySearch span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #copySearch {
+    min-height: 32px;
+    min-width: 32px;
+    justify-content: center;
+  }
+}
 #dateShortcuts {
   margin: 12px 0;
 }
