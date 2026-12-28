@@ -8,7 +8,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 
-from .event_query import event_start
+from .event_query import collect_facets, event_start, facet_options
 from .search import UNKNOWN
 
 
@@ -39,8 +39,7 @@ def views(data):
         cities.update(row["tags"]["city"])
         for area in row["tags"].get("area", []):
             cities_by_area[area].update(row["tags"]["city"])
-        for key, tags in row["tags"].items():
-            values[key].update(tags)
+        collect_facets(values, row)
     options = {}
     for key, labels in data["options"].items():
         options[key] = [
@@ -58,6 +57,7 @@ def views(data):
         total=len(rows),
         options=options,
         cityCounts=cities,
+        facets=facet_options(values),
         citiesByArea={area: sorted(names) for area, names in cities_by_area.items()},
         # Old shared links should still match zero rows instead of dropping the filter.
         knownAreas=data["options"].get("area", []),

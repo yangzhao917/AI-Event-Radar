@@ -79,6 +79,48 @@ class RadarViews(unittest.TestCase):
         self.assertEqual(set(linked["中国（含港澳台）"]), {"上海", "武汉", "襄阳"})
         self.assertNotIn("青海", linked)
 
+    def test_facets_respect_other_groups_and_pagination(self):
+        rows = [listing(i) for i in range(6)]
+        for row in rows:
+            row["tags"].update(area=["湖北"], city=["武汉"], site=["甲"])
+        rows[1]["tags"].update(city=["襄阳"], site=["乙"])
+        rows[2]["tags"].update(fee=["收费"], site=["丙"])
+        rows[3]["tags"].update(area=["江苏"], city=["南京"], site=["丁"])
+        rows[4].update(date="2030-01-09")
+        rows[4]["tags"].update(site=["戊"], fee=["未标明"])
+        rows[5]["tags"].update(area=["江苏"], fee=["未标明"])
+        params = dict(
+            filters=dict(area=["湖北"], fee=["免费"]),
+            dates=["2030-01-01", "2030-01-07"],
+            limit=1,
+        )
+        result = query(rows, params)
+        self.assertEqual(result["total"], 2)
+        self.assertEqual(len(result["items"]), 1)
+        facets = result["facets"]
+        self.assertEqual(set(facets["city"]), {"武汉", "襄阳"})
+        self.assertEqual(set(facets["fee"]), {"免费", "收费"})
+        self.assertEqual(set(facets["site"]), {"甲", "乙"})
+        self.assertEqual(set(facets["area"]), {"湖北", "江苏"})
+        params["filters"]["fee"] = ["未标明"]
+        empty = query(rows, params)
+        self.assertEqual(empty["total"], 0)
+        self.assertNotIn("city", empty["facets"])
+        self.assertEqual(set(empty["facets"]["fee"]), {"免费", "收费"})
+        self.assertEqual(empty["facets"]["area"], ["江苏"])
+
+    def test_search_status_and_promotion_limit_facets(self):
+        rows = [listing(i) for i in range(5)]
+        for i, row in enumerate(rows):
+            row["tags"]["site"] = [str(i)]
+        rows[1]["tags"]["promotion"] = ["高"]
+        rows[2]["variants"] = []
+        result = query(rows, dict(keyword="活动", topics=["Agent"], exclude=True, period="未结束"))
+        self.assertEqual(result["facets"]["site"], ["3"])
+        self.assertEqual(set(result["facets"]["status"]), {"未结束", "近30天已结束"})
+        self.assertEqual(set(result["facets"]["promotionFilter"]), {"推广", "非推广"})
+        self.assertEqual(query(rows, {})["facets"], views(dict(self.data, items=rows))["discover"]["facets"])
+
     def test_start_order_before_limit(self):
         rows = self.data["items"]
         rows[0].update(date=None, time="18:00")

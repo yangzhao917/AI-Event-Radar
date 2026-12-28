@@ -1,7 +1,7 @@
 """Filter public event rows and return only the requested result window."""
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import islice
 
 from .search import LABELS
@@ -20,6 +20,27 @@ def exchange_priority(row):
         "中国（含港澳台）" not in row["tags"].get("area", []),
         0 if row.get("ended") else -row.get("priority", 0),
     )
+
+
+def collect_facets(facets, row, failed=None):
+    # A row missing just one condition can supply choices only for that group.
+    if failed is None or failed == "活动状态":
+        facets["status"].add("近30天已结束" if row.get("ended") else "未结束")
+    if failed is None or failed == "排除推广":
+        facets["promotionFilter"].add("推广" if promoted(row["tags"]) else "非推广")
+    if failed is None:
+        for key, values in row["tags"].items():
+            facets[key].update(values)
+    elif failed in LABELS:
+        facets[failed].update(row["tags"].get(failed, []))
+
+
+def promoted(tags):
+    return "商业推广" in tags.get("value", []) or "高" in tags.get("promotion", [])
+
+
+def facet_options(facets):
+    return {key: sorted(values) for key, values in facets.items() if values}
 
 
 def query(rows, params):
@@ -57,9 +78,7 @@ def query(rows, params):
         tags = row["tags"]
         if period != "全部" and (period == "未结束") == row["ended"]:
             yield "活动状态"
-        if params.get("exclude") and (
-            "商业推广" in tags["value"] or "高" in tags["promotion"]
-        ):
+        if params.get("exclude") and promoted(tags):
             yield "排除推广"
         day = row.get("date")
         if (dates[0] and (not day or day < dates[0])) or (
@@ -68,7 +87,7 @@ def query(rows, params):
             yield "日期范围"
         for key, selected in choices.items():
             if selected.isdisjoint(tags.get(key, [])):
-                yield LABELS[key]
+                yield key
         if words or topics:
             text = " ".join(
                 filter(
@@ -89,13 +108,18 @@ def query(rows, params):
 
     found = []
     alternatives = Counter()
+    facets = defaultdict(set)
     for row in rows:
         # Only a single failed condition can be relaxed independently.
-        failed = list(islice(misses(row), 1 if found else 2))
+        failed = list(islice(misses(row), 2))
         if not failed:
             found.append(row)
-        elif len(failed) == 1 and not found:
-            alternatives[failed[0]] += 1
+            collect_facets(facets, row)
+        elif len(failed) == 1:
+            key = failed[0]
+            collect_facets(facets, row, key)
+            if not found:
+                alternatives[LABELS.get(key, key)] += 1
     # Stable grouping keeps the latest start first within each group.
     found.sort(key=event_start, reverse=True)
     if sort == "priority":
@@ -104,7 +128,7 @@ def query(rows, params):
         found.sort(key=lambda r: r.get("change") != "新增")
     elif sort and sort != "date":
         found.sort(key=lambda r: sort not in r["tags"]["value"])
-    result = dict(items=found[:limit], total=len(found))
+    result = dict(items=found[:limit], total=len(found), facets=facet_options(facets))
     if not found:
         result["alternatives"] = [
             dict(label=label, count=count)

@@ -232,7 +232,9 @@ function linkedOptions(name, pairs) {
     );
   return null;
 }
-function filterPanel() {
+function filterPanel(facets) {
+  const scroll = $("#filters").scrollTop,
+    open = $("#filters details")?.open;
   syncDateButtons();
   const panel = $("#filters");
   const localRows = tab === "saved" || snapshot ? source() : null;
@@ -240,10 +242,12 @@ function filterPanel() {
   panel.replaceChildren();
   const more = node("details");
   more.append(node("summary", "人工评级"));
-  if (tab === "discover" && !snapshot) {
+  if (tab === "discover" && !snapshot && (facets.status?.length || periodView !== "全部")) {
     const group = node("div", "", "group"),
       choices = node("div", "", "switches");
     for (const option of ["全部", "未结束", "近30天已结束"]) {
+      if (option !== "全部" && option !== periodView && !facets.status?.includes(option))
+        continue;
       const btn = node("button", option);
       btn.setAttribute("aria-pressed", periodView === option);
       btn.setAttribute("aria-label", "活动状态 " + option);
@@ -272,23 +276,11 @@ function filterPanel() {
   ]) {
     const block = node("div", "", "group"),
       buttons = node("div", "", "switches");
-    // Saved events and historical snapshots have their own set of available tags.
-    const available = localRows
-      ? new Set(localRows.flatMap((item) => item.tags?.[name] || []))
-      : new Set(state.options[name] || []);
     const choices = filters[name] || [];
-    const linked = linkedOptions(name, pairs);
-    // Keep selected options removable when the opposite group narrows.
-    if (linked)
-      for (const value of available)
-        if (!linked.has(value) && !choices.includes(value)) available.delete(value);
-    const rawOptions = localRows && ["city", "site"].includes(name)
-      ? [...available].sort()
-      : state.options[name] || [];
-    const options = rawOptions.filter(
-      (v) =>
-        filterLabel(name, v) !== "其他" &&
-        (!["area", "city"].includes(name) || available.has(v)),
+    const available = new Set([...(facets[name] || []), ...choices]);
+    const ordered = new Set([...(state.options[name] || []), ...available]);
+    const options = [...ordered].filter(
+      (v) => available.has(v) && filterLabel(name, v) !== "其他",
     );
     const other = [...available].filter((v) => filterLabel(name, v) === "其他");
     const visibleCount = name === "area" ? 7 : 9;
@@ -357,7 +349,7 @@ function filterPanel() {
       node("strong", state.labels[name].replace("活动价值线索", "活动价值")),
       buttons,
     );
-    (name in state.ratings ? more : panel).append(block);
+    if (available.size) (name in state.ratings ? more : panel).append(block);
     if (name === "period") {
       const range = node("div", "", "group"),
         fields = node("div", "", "switches");
@@ -385,9 +377,12 @@ function filterPanel() {
   check.checked = exclude;
   check.onchange = () => {
     exclude = check.checked;
+    pageSize = 30;
     render();
   };
   label.append(check, " 排除商业推广信号");
+  label.hidden = !exclude && facets.promotionFilter?.length !== 2;
+  more.hidden = more.childElementCount === 1;
   panel.append(
     label,
     more,
@@ -397,6 +392,8 @@ function filterPanel() {
       "note",
     ),
   );
+  more.open = !!open;
+  panel.scrollTop = scroll;
 }
 function recordSearch(total, mode) {
   if (tab === "discover" && !snapshot)
@@ -420,11 +417,7 @@ function updateFilters(initial = false, mode = "filter") {
     if (location.search !== query)
       history.replaceState(null, "", location.pathname + query);
   }
-  const scroll = $("#filters").scrollTop,
-    open = $("#filters details")?.open;
-  filterPanel();
-  $("#filters details").open = !!open;
-  $("#filters").scrollTop = scroll;
+  syncDateButtons();
   if (!initial) pageSize = 30;
   return render(initial, initial ? null : mode);
 }
@@ -457,7 +450,17 @@ function exchangePriority(a, b) {
 }
 function results() {
   const words = keyword.value.toLowerCase().trim().split(/\s+/);
+  const active = Object.entries(filters).filter(([, values]) => values.length);
+  const facets = {};
+  function include(key, values) {
+    const options = (facets[key] ??= new Set());
+    for (const value of values) options.add(value);
+  }
   const rows = source().filter((item) => {
+    if (
+      (dates[0] && (!item.date || item.date < dates[0])) ||
+      (dates[1] && (!item.date || item.date > dates[1]))
+    ) return false;
     const text = [
       item.text,
       item.title,
@@ -468,22 +471,24 @@ function results() {
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
-    return (
-      (periodView === "全部" ||
-        (periodView === "未结束" ? !item.ended : item.ended)) &&
-      (!exclude ||
-        (!item.tags.value.includes("商业推广") &&
-          !item.tags.promotion.includes("高"))) &&
-      (!dates[0] || item.date >= dates[0]) &&
-      (!dates[1] || item.date <= dates[1]) &&
-      Object.entries(filters).every(
-        ([k, values]) =>
-          !values.length || values.some((v) => item.tags[k]?.includes(v)),
-      ) &&
-      (!topics.length ||
-        topics.some((word) => text.includes(word.toLowerCase()))) &&
-      words.every((word) => text.includes(word))
+    if (topics.length && !topics.some((word) => text.includes(word.toLowerCase())))
+      return false;
+    if (!words.every((word) => text.includes(word))) return false;
+
+    const promoted = item.tags.value?.includes("商业推广") ||
+      item.tags.promotion?.includes("高");
+    const failed = active.filter(([key, values]) =>
+      !values.some((value) => item.tags[key]?.includes(value)),
     );
+    if (!failed.length) include("promotionFilter", [promoted ? "推广" : "非推广"]);
+    if (exclude && promoted) return false;
+    if (failed.length === 1) {
+      const key = failed[0][0];
+      include(key, item.tags[key] || []);
+    }
+    if (failed.length) return false;
+    for (const [key, values] of Object.entries(item.tags)) include(key, values);
+    return true;
   });
   rows.sort(latestFirst);
   if (sort.value === "priority") rows.sort(exchangePriority);
@@ -497,7 +502,10 @@ function results() {
         Number(b.tags.value.includes(sort.value)) -
         Number(a.tags.value.includes(sort.value)),
     );
-  return rows;
+  return {
+    rows,
+    facets: Object.fromEntries(Object.entries(facets).map(([k, v]) => [k, [...v]])),
+  };
 }
 function eventCard(item, saved) {
   const card = node("article"),
@@ -655,7 +663,7 @@ async function render(initial = false, mode = null) {
   if (!state || tab === "history" || tab === "health") return;
   stopSearch();
   const remote = tab === "discover" && !snapshot;
-  let rows, total, alternatives;
+  let rows, total, alternatives, facets;
   if (remote) {
     let page = state;
     if (
@@ -699,6 +707,7 @@ async function render(initial = false, mode = null) {
     rows = page.items;
     total = page.total;
     alternatives = page.alternatives;
+    facets = page.facets || state.options;
     if (mode === "keyword" && keyword.value.trim()) {
       pendingSearch = () => recordSearch(total, mode);
       searchDelay = setTimeout(finishKeywordSearch, 740);
@@ -709,9 +718,10 @@ async function render(initial = false, mode = null) {
     )
       recordSearch(total, mode);
   } else {
-    rows = results();
+    ({ rows, facets } = results());
     total = rows.length;
   }
+  filterPanel(facets);
   const saved = favorites();
   $("output").textContent = total;
   metrics?.clear();
