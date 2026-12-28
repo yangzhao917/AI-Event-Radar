@@ -219,7 +219,7 @@ changes 只包含本轮要更新的筛选组，同组多选为或，不同组为
 可另用 dates 指定开场日期闭区间 [YYYY-MM-DD,YYYY-MM-DD]，exclude 布尔值排除营销推广。
 条件取消用空数组，取消日期用 ["",""]。未提及的组不写。城市变更只改城市。只有明确要求人工评级时使用评级。
 平台默认收录 AI 活动。“AI”“人工智能”“Artificial Intelligence”本身不代表技术方向、商业方向、活动类型或关键词。泛问时不要列举全部标签，也不要清空已有主题。例：“本周有哪些 AI 活动”只改 dates；“上海免费人工智能沙龙”只改 city、fee、kind。明确指定 Agent、AI 编程、AI 创业等才使用相应分类，不重复添加同义关键词。
-技术沙龙用沙龙，不附加技术交流。具体主题必须在顶层 keywords 中保留，最多四个同义检索词（任一命中），不能用宽泛的上位词代替具体主题。没有则省略，明确清除用空数组。
+技术沙龙用沙龙，不附加技术交流。具体主题必须在顶层 keywords 中保留，逐字提取当前请求中的原始主题，最多四个，保持原文和顺序，不要生成同义词、翻译、上下位词或重复当前条件。服务端统一扩展同义词。没有则省略，明确清除用空数组。
 回复只解释筛选，不编造场次、结果数量、报名状态或联网操作。"""
     messages = [
         {"role": "system", "content": instruction},
@@ -235,7 +235,7 @@ changes 只包含本轮要更新的筛选组，同组多选为或，不同组为
         messages=messages,
         max_tokens=MAX_OUTPUT_TOKENS,
         thinking={"type": "disabled"},
-        temperature=0.1,
+        temperature=0,
         stream=False,
     )
     headers = {
@@ -378,17 +378,92 @@ def normalize_ai_intent(question, changes, generic):
             changes["kind"] = kinds
         else:
             changes.pop("kind", None)
-    elif changes.get("keywords") and not re.search("关键词|标题|原文", question):
-        terms = [
-            word
-            for word in changes["keywords"]
-            if not AI_NAME.fullmatch(word.removesuffix("活动").strip())
-            and not covered_by_categories(word, changes)
-        ]
-        if terms:
-            changes["keywords"] = terms
-        else:
-            changes.pop("keywords")
+
+
+# Each group has a fixed order so equivalent names produce identical share links.
+# Keep narrower subjects (e.g. 大模型安全) separate from the broader concept.
+TOPIC_GROUPS = (
+    ("人工智能安全", "AI安全", "AI 安全", "AI Safety"),
+    ("大模型安全", "LLM安全", "LLM 安全", "LLM Safety"),
+    ("机器人灵巧手", "灵巧手", "dexterous hand"),
+    (
+        "检索增强生成",
+        "RAG",
+        "retrieval augmented generation",
+        "retrieval-augmented generation",
+    ),
+    ("提示词工程", "提示工程", "prompt engineering"),
+    ("模型上下文协议", "MCP", "model context protocol"),
+)
+LITERAL_TOPIC = re.compile(r"关键词|标题|原文|精确匹配|不要扩展|不扩展")
+SUBJECT = re.compile(
+    r"(?:关于|围绕)\s*([^，。？！,?!]{1,40}?)(?:相关)?的\s*(?:AI\s*)?活动",
+    re.IGNORECASE,
+)
+
+
+def topic_key(word):
+    return " ".join(unicodedata.normalize("NFKC", word).casefold().split())
+
+
+TOPIC_ALIASES = {topic_key(word): group for group in TOPIC_GROUPS for word in group}
+
+
+TOPIC_PATTERN = re.compile(
+    r"(?<![a-z0-9])(?:"
+    + "|".join(re.escape(word) for word in sorted(TOPIC_ALIASES, key=len, reverse=True))
+    + r")(?![a-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def stable_topics(question, changes):
+    """Anchor topics in the request, never in a model-generated synonym list."""
+    text = " ".join(question.split())
+    literal = LITERAL_TOPIC.search(text)
+    subject = SUBJECT.search(text) if not literal else None
+    known = TOPIC_PATTERN.findall(text) if not literal else []
+    # Only infer standalone aliases when no more specific qualifier is present.
+    if known and general_ai_browse(TOPIC_PATTERN.sub("AI", text), changes):
+        terms = known
+        for key in ("tech", "business"):
+            changes.pop(key, None)
+    elif subject:
+        phrase = subject[1].strip(" 「」“”")
+        if covered_by_categories(phrase, changes):
+            return []
+        terms = re.split(r"或者|或|、|\s+or\s+", phrase, flags=re.IGNORECASE)
+    else:
+        # Use the source spelling and order, even for duplicate or reordered output.
+        matches = []
+        for word in changes.get("keywords", []):
+            word = " ".join(unicodedata.normalize("NFKC", word).split())
+            match = re.search(re.escape(word), text, re.IGNORECASE)
+            if word and match:
+                matches.append((match.start(), -len(word), match[0]))
+        terms = []
+        end = 0
+        for start, _, word in sorted(matches):
+            if start >= end:
+                terms.append(word)
+                end = start + len(word)
+
+    groups = []
+    for term in terms:
+        term = term.strip()
+        if not term:
+            continue
+        if not literal and (
+            AI_NAME.fullmatch(term.removesuffix("活动").strip())
+            or province_of(term)
+            or covered_by_categories(term, changes)
+        ):
+            continue
+        group = (term,) if literal else TOPIC_ALIASES.get(topic_key(term), (term,))
+        if group not in groups:
+            groups.append(group)
+    # Reserve one slot for every explicit subject before filling in aliases.
+    return [group[i] for i in range(4) for group in groups if i < len(group)][:4]
 
 
 CLEAR_DATE = re.compile(
@@ -518,23 +593,14 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
     normalized = unicodedata.normalize("NFKC", question)
     generic = general_ai_browse(normalized, changes)
     normalize_ai_intent(normalized, changes, generic)
+    if not generic:
+        topics = stable_topics(normalized, changes)
+        if topics:
+            changes["keywords"] = topics
+        elif changes.get("keywords"):
+            changes.pop("keywords")
     if engine == MODEL and changes != before:
         reply = "已按指定条件筛选活动。" if changes or context else "已显示全部活动。"
-    if not changes.get("keywords") and not generic:
-        topic = re.search(
-            r"(?:关于|围绕)\s*([^，。？！、,?!]{1,40}?)\s*的\s*(?:AI\s*)?活动",
-            question,
-            re.IGNORECASE,
-        )
-        if topic:
-            term = topic[1].strip(" 「」“”")
-            if (
-                term
-                and term.lower() != "ai"
-                and not province_of(term)
-                and not covered_by_categories(term, changes)
-            ):
-                changes["keywords"] = [term]
     span = date_range(question, today)
     if span:
         dates = [d.isoformat() for d in span]

@@ -252,7 +252,7 @@ class ChatSearchTests(unittest.TestCase):
             ("AI 创业", dict(business=["AI 创业"])),
             ("Agent", dict(tech=["Agent"])),
             ("AI 医疗", dict(keywords=["AI 医疗"])),
-            ("人工智能安全", dict(keywords=["人工智能安全"])),
+            ("人工智能治理", dict(keywords=["人工智能治理"])),
             ("AIGC", dict(keywords=["AIGC"])),
             ("标题包含 AI", dict(keywords=["AI"])),
         ]:
@@ -262,7 +262,7 @@ class ChatSearchTests(unittest.TestCase):
                 self.assertEqual(result["changes"], changes)
         planner = Mock(return_value=dict(changes={}, keywords=["AI"], reply=""))
         plan = plan_search("关于机器人灵巧手的 AI 活动", "", date.today(), planner)
-        self.assertEqual(plan["changes"], dict(keywords=["机器人灵巧手"]))
+        self.assertEqual(plan["changes"], dict(keywords=["机器人灵巧手", "灵巧手", "dexterous hand"]))
         plan = plan_search("不限主题的 AI 活动", "灵巧手", date.today(), planner)
         self.assertEqual(plan["changes"], dict(keywords=[]))
 
@@ -285,10 +285,8 @@ class ChatSearchTests(unittest.TestCase):
             self.assertEqual(plan["changes"]["keywords"], [term])
 
     def test_topic_survives_nested_or_missing_keywords(self):
-        for keywords, expected in [
-            (["灵巧手", "dexterous hand"], ["灵巧手", "dexterous hand"]),
-            ([], ["机器人灵巧手"]),
-        ]:
+        expected = ["机器人灵巧手", "灵巧手", "dexterous hand"]
+        for keywords in (["灵巧手", "dexterous hand"], [], ["机器人", "机械手"]):
             planner = Mock(
                 return_value=dict(
                     changes=dict(city=["广州"], keywords=keywords), reply="广东下周"
@@ -303,6 +301,54 @@ class ChatSearchTests(unittest.TestCase):
             self.assertEqual(result["changes"]["keywords"], expected)
             self.assertEqual(result["changes"]["area"], ["广东"])
             self.assertEqual(result["changes"]["dates"], ["2027-01-04", "2027-01-10"])
+
+    def test_stable_synonyms_across_different_model_outputs(self):
+        expected = ["人工智能安全", "AI安全", "AI 安全", "AI Safety"]
+        for question in (
+            "有哪些关于人工智能安全的活动？",
+            "看看 AI 安全活动",
+            "ai SAFETY",
+            "本周的ＡＩ安全活动",
+        ):
+            for words in (
+                None,
+                [],
+                ["AI安全", "大模型安全"],
+                ["AI Safety", "ai safety", "人工智能安全"],
+            ):
+                with self.subTest(question=question, words=words):
+                    planner = Mock(
+                        return_value=dict(
+                            changes=dict(tech=["大模型"]), keywords=words, reply=""
+                        )
+                    )
+                    plan = plan_search(question, "", date.today(), planner)
+                    self.assertEqual(plan["changes"]["keywords"], expected)
+                    self.assertNotIn("tech", plan["changes"])
+        with self.assertLogs("scripts.conversation"):
+            plan = plan_search(
+                "有哪些关于人工智能安全的活动？",
+                "",
+                date.today(),
+                Mock(side_effect=TimeoutError()),
+            )
+        self.assertEqual(plan["changes"]["keywords"], expected)
+
+    def test_topic_scope_literals_and_multiple_topics(self):
+        for question, words, expected in [
+            ("关于人工智能安全治理的活动", ["人工智能安全"], ["人工智能安全治理"]),
+            ("标题包含 AI安全 的活动", ["AI安全", "大模型安全"], ["AI安全"]),
+            (
+                "关于人工智能安全或灵巧手的活动",
+                [],
+                ["人工智能安全", "机器人灵巧手", "AI安全", "灵巧手"],
+            ),
+            ("关于医疗知识图谱的活动", ["知识图谱", "医疗AI"], ["医疗知识图谱"]),
+            ("查一下Foo或Bar活动", ["bar", "FOO", "foo", "FooBar"], ["Foo", "Bar"]),
+        ]:
+            planner = Mock(return_value=dict(changes={}, keywords=words, reply=""))
+            plan = plan_search(question, "", date.today(), planner)
+            self.assertEqual(plan["changes"]["keywords"], expected, question)
 
     def test_single_relaxation_counts(self):
         rows = [
