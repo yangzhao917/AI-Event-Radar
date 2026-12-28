@@ -73,6 +73,7 @@ let state,
   snapshot = null,
   filters = {},
   dates = ["", ""],
+  dateShortcut = "all",
   topics = [],
   periodView = "全部",
   expandedCities = false,
@@ -129,6 +130,7 @@ function clearConditions() {
   periodView = "全部";
   expandedCities = false;
   dates = ["", ""];
+  dateShortcut = "all";
   topics = [];
   exclude = false;
   keyword.value = "";
@@ -163,7 +165,35 @@ function source() {
     ),
   ];
 }
+function shortcutDates(range, today) {
+  if (range === "all") return ["", ""];
+  // The server supplies the Shanghai calendar day. Avoid browser timezone shifts.
+  const end = new Date(today + "T00:00:00Z");
+  if (range === "month") end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  else {
+    const days = range === "week" ? (7 - end.getUTCDay()) % 7 : 6;
+    end.setUTCDate(end.getUTCDate() + days);
+  }
+  return [today, end.toISOString().slice(0, 10)];
+}
+const dateButtons = document.querySelectorAll("#dateShortcuts button");
+for (const button of dateButtons) {
+  button.onclick = () => {
+    dateShortcut = button.dataset.range;
+    dates = shortcutDates(dateShortcut, state.today);
+    updateFilters();
+  };
+}
+function syncDateButtons() {
+  for (const button of dateButtons) {
+    const range = button.dataset.range;
+    const bounds = shortcutDates(range, state.today);
+    button.title = range === "all" ? "清除日期筛选" : bounds.join(" 至 ");
+    button.setAttribute("aria-pressed", range === dateShortcut);
+  }
+}
 function filterPanel() {
+  syncDateButtons();
   const panel = $("#filters");
   panel.replaceChildren();
   const more = node("details");
@@ -296,6 +326,9 @@ function filterPanel() {
         input.setAttribute("aria-label", i ? "结束日期" : "开始日期");
         input.onchange = () => {
           dates[i] = input.value;
+          dateShortcut = dates.some(Boolean) ? null : "all";
+          syncDateButtons();
+          pageSize = 30;
           render();
         };
         fields.append(input);
@@ -938,6 +971,7 @@ async function load() {
   }
   firstView = false;
   state = data;
+  if (dateShortcut) dates = shortcutDates(dateShortcut, state.today);
   const entering = !$("#loading").hidden;
   $("#loading").hidden = true;
   busy(state.busy);
@@ -1197,8 +1231,10 @@ $("#chat").onsubmit = guard(async (e) => {
     if (version !== chatVersion) return;
     if (data.reset) clearConditions();
     for (const [k, v] of Object.entries(data.changes)) {
-      if (k === "dates") dates = v;
-      else if (k === "keywords") {
+      if (k === "dates") {
+        dates = v;
+        dateShortcut = dates.some(Boolean) ? null : "all";
+      } else if (k === "keywords") {
         topics = v;
         keyword.value = "";
       } else if (k === "exclude") exclude = v;

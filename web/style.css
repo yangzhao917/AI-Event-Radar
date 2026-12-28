@@ -372,6 +372,12 @@ aside {
   flex-wrap: wrap;
   min-width: 0;
 }
+#dateShortcuts {
+  margin: 12px 0;
+}
+#dateShortcuts button {
+  padding: 5px clamp(6px, 2vw, 12px);
+}
 .switches button {
   padding: 3px 11px;
   border-radius: 9px;
