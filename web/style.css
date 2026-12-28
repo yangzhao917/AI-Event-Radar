@@ -539,6 +539,24 @@ details p {
   margin: 12px 0;
   overflow-wrap: anywhere;
 }
+#chosen .topic {
+  max-width: 100%;
+  margin: 2px 0;
+  padding: 4px 9px;
+  border: 1px solid #a6cbb6;
+  border-radius: 8px;
+  background: white;
+  color: var(--dark);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#chosen .topic::after {
+  content: " ×";
+  color: var(--green);
+}
+#chosen .topic:hover {
+  border-color: var(--green);
+}
 #snapshot {
   justify-content: space-between;
 }

@@ -448,7 +448,7 @@ def stable_topics(question, changes):
     elif subject:
         phrase = subject[1].strip(" 「」“”")
         if covered_by_categories(phrase, changes):
-            return []
+            return [], []
         terms = re.split(r"或者|或|、|\s+or\s+", phrase, flags=re.IGNORECASE)
     else:
         # Use the source spelling and order, even for duplicate or reordered output.
@@ -466,6 +466,7 @@ def stable_topics(question, changes):
                 end = start + len(word)
 
     groups = []
+    labels = []
     seen = set()
     for term in terms:
         term = term.strip()
@@ -481,10 +482,14 @@ def stable_topics(question, changes):
         key = topic_key(group[0])
         if key not in seen:
             seen.add(key)
+            labels.append(term)
             groups.append(group)
             if len(groups) == MAX_TOPICS:
                 break
-    # Apply the expansion budget per topic. Keep primary names first in links.
+    return labels, search_terms(groups)
+
+
+def search_terms(groups):
     return [
         group[i]
         for i in range(MAX_TERMS_PER_TOPIC)
@@ -620,8 +625,9 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
     normalized = unicodedata.normalize("NFKC", question)
     generic = general_ai_browse(normalized, changes)
     normalize_ai_intent(normalized, changes, generic)
+    labels = []
     if not generic:
-        topics = stable_topics(normalized, changes)
+        labels, topics = stable_topics(normalized, changes)
         if topics:
             if only_topic_and_date(normalized, topics):
                 changes.clear()
@@ -656,4 +662,7 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
         changes["day"] = ["周末"]
     if re.search("不限关键词|清空关键词|取消关键词|不限主题|主题不限", question):
         changes["keywords"] = []
-    return dict(changes=changes, reply=reply, engine=engine, reset=restart)
+    result = dict(changes=changes, reply=reply, engine=engine, reset=restart)
+    if changes.get("keywords") and not LITERAL_TOPIC.search(normalized):
+        result["topicLabels"] = labels
+    return result

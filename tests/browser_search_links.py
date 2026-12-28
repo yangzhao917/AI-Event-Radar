@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright, expect
 
+from scripts.conversation import TOPIC_GROUPS
 from scripts.event_query import query
 from scripts.radar_cache import views
 from scripts.regions import AREA_OPTIONS
@@ -37,6 +38,7 @@ def run(browser):
         )
     data = dict(
         items=rows,
+        topicGroups=TOPIC_GROUPS,
         labels=LABELS,
         ratings=RATINGS,
         unknown=UNKNOWN,
@@ -170,6 +172,28 @@ def run(browser):
     assert calls[-1]["exclude"] and calls[-1]["period"] == "未结束"
     assert calls[-1]["dates"] == ["2026-12-01", ""]
     page.close()
+    rows[0]["text"] += " dexterous hand"
+    page = open_page(BASE + "?area=湖北#subject=灵巧手&subject=RAG", 1280)
+    expect(page.locator("#chosen .topic")).to_have_text(["灵巧手", "RAG"])
+    expect(page.locator("output")).to_have_text("1")
+    page.get_by_role("button", name="取消主题 灵巧手").click()
+    expect(page.locator("output")).to_have_text("0")
+    assert calls[-1]["topics"] == ["RAG"] and calls[-1]["expandTopics"]
+    assert page.url.endswith("#subject=RAG")
+    page.reload()
+    expect(page.locator("#chosen .topic")).to_have_text(["RAG"])
+    page.get_by_role("button", name="取消主题 RAG").click()
+    expect(page.locator("output")).to_have_text("2")
+    assert calls[-1]["filters"]["area"] == ["湖北"]
+    assert not urlsplit(page.url).fragment
+    page.close()
+    page = open_page(BASE + "#topic=机器人灵巧手&topic=灵巧手&topic=dexterous+hand", 375)
+    expect(page.locator("#chosen .topic")).to_have_text(["机器人灵巧手"])
+    expect(page.locator("output")).to_have_text("1")
+    page.get_by_role("button", name="取消主题 机器人灵巧手").click()
+    expect(page.locator("output")).to_have_text("2")
+    page.close()
+
     # Expanded groups and pagination belong to a history entry, not a link.
     for i in range(90):
         tags = dict(rows[0]["tags"], area=[f"地区{i % 12}"], city=[f"城市{i % 15}"])

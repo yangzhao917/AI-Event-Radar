@@ -4,6 +4,7 @@ import re
 from collections import Counter, defaultdict
 from itertools import islice
 
+from .conversation import MAX_TOPICS, TOPIC_ALIASES, search_terms, topic_key
 from .search import LABELS
 
 
@@ -72,6 +73,10 @@ def query(rows, params):
         raise ValueError("筛选条件无效")
     choices = {k: set(v) for k, v in filters.items() if v}
     words = keyword.lower().split()
+    if params.get("expandTopics") is True:
+        if len(topics) > MAX_TOPICS:
+            raise ValueError("主题数量过多")
+        topics = search_terms([TOPIC_ALIASES.get(topic_key(t), (t,)) for t in topics])
     topics = [s.lower() for s in topics]
 
     def misses(row):

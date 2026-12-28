@@ -406,6 +406,13 @@ class ChatSearchTests(unittest.TestCase):
             result = plan_search(question, "", date.today(), planner)
             self.assertEqual(result["changes"]["keywords"], terms[:12])
 
+    def test_topic_labels_preserve_first_user_spelling_and_order(self):
+        planner = Mock(return_value=dict(changes={}, reply=""))
+        plan = plan_search("关于灵巧手、RAG、AI Safety或人工智能安全的活动", "", date.today(), planner)
+        self.assertEqual(plan["topicLabels"], ["灵巧手", "RAG", "AI Safety"])
+        self.assertEqual(len(plan["changes"]["keywords"]), 11)
+        self.assertIn("检索增强生成", plan["changes"]["keywords"])
+
     def test_single_relaxation_counts(self):
         rows = [
             dict(tags=dict(city=[city]), date=day, text="活动")

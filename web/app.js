@@ -79,6 +79,7 @@ let state,
   dates = ["", ""],
   dateShortcut = "all",
   topics = [],
+  expandTopics = false,
   periodView = "全部",
   expandedCities = false,
   expandedAreas = false,
@@ -138,6 +139,7 @@ function clearConditions() {
   dates = ["", ""];
   dateShortcut = "all";
   topics = [];
+  expandTopics = false;
   exclude = false;
   keyword.value = "";
   sort.value = "date";
@@ -415,12 +417,31 @@ function filterPanel(facets) {
   more.open = !!open;
   panel.scrollTop = scroll;
 }
+// New links store only user labels. Legacy topic= links and literal queries
+// already contain exact search terms, so never broaden those on restore.
+function topicKey(word) {
+  return word.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ");
+}
+function topicGroup(label) {
+  const key = topicKey(label);
+  return state.topicGroups?.find((group) =>
+    group.some((term) => topicKey(term) === key),
+  );
+}
+function topicLabels() {
+  const labels = new Map();
+  for (const topic of topics) {
+    const key = topicGroup(topic) || topicKey(topic);
+    if (!labels.has(key)) labels.set(key, topic);
+  }
+  return [...labels.values()];
+}
 function recordSearch(total, mode) {
   if (tab === "discover" && !snapshot)
     track("search", {
       total,
       mode,
-      keyword: keyword.value || topics.join(" "),
+      keyword: keyword.value || topicLabels().join(" "),
       filters,
       period: periodView,
       exclude,
@@ -442,7 +463,7 @@ function syncSearchUrl() {
   if (exclude) params.set("exclude", "1");
   if (sort.value !== "date") params.set("sort", sort.value);
   if (keyword.value) text.set("q", keyword.value);
-  for (const topic of topics) text.append("topic", topic);
+  for (const topic of topics) text.append(expandTopics ? "subject" : "topic", topic);
   const fragment = [tab === "saved" ? "saved" : "", text.toString()]
     .filter(Boolean)
     .join("&");
@@ -502,7 +523,9 @@ function restoreSearch() {
   const order = params.get("sort");
   sort.value = [...sort.options].some((o) => o.value === order) ? order : "date";
   keyword.value = (text.get("q") || "").slice(0, 500);
-  topics = [...new Set(text.getAll("topic").filter(Boolean))].slice(0, maxSearchTerms)
+  expandTopics = text.has("subject");
+  const names = text.getAll(expandTopics ? "subject" : "topic");
+  topics = [...new Set(names.filter(Boolean))].slice(0, expandTopics ? 12 : maxSearchTerms)
     .map((topic) => [...topic].slice(0, 500).join(""));
 }
 
@@ -529,14 +552,14 @@ function updateFilters(initial = false, mode = "filter") {
   if (!initial) pageSize = 30;
   return render(initial, initial ? null : mode);
 }
-function conditionList() {
+function conditionList(includeTopics = true) {
   const choices = Object.entries(filters)
     .filter(([, v]) => v.length)
     .map(([k, v]) => state.labels[k] + " · " + selectedLabels(k, v).join(" 或 "));
   if (periodView !== "全部") choices.push(periodView);
   if (dates.some(Boolean))
     choices.push((dates[0] || "不限") + " 至 " + (dates[1] || "不限"));
-  if (topics.length) choices.push(topics.join(" 或 "));
+  if (includeTopics && topics.length) choices.push(topicLabels().join(" 或 "));
   if (exclude) choices.push("排除推广");
   return choices;
 }
@@ -557,6 +580,10 @@ function exchangePriority(a, b) {
   );
 }
 function results() {
+  // Saved events and history snapshots are filtered locally.
+  const terms = expandTopics
+    ? topics.flatMap((label) => topicGroup(label) || [label])
+    : topics;
   const words = keyword.value.toLowerCase().trim().split(/\s+/);
   const active = Object.entries(filters).filter(([, values]) => values.length);
   const facets = {};
@@ -579,7 +606,7 @@ function results() {
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
-    if (topics.length && !topics.some((word) => text.includes(word.toLowerCase())))
+    if (terms.length && !terms.some((word) => text.includes(word.toLowerCase())))
       return false;
     if (!words.every((word) => text.includes(word))) return false;
 
@@ -796,6 +823,7 @@ async function render(initial = false, mode = null) {
             period: periodView,
             dates,
             topics,
+            expandTopics: expandTopics && topics.length > 0,
             exclude,
             keyword: keyword.value,
             sort: sort.value,
@@ -854,9 +882,24 @@ async function render(initial = false, mode = null) {
     );
   }
   $("#more").hidden = total <= pageSize;
-  const selected = conditionList();
-  $("#chosen").textContent = selected.join("　＋　");
-  $("#chosen").hidden = !selected.length;
+  const chosen = $("#chosen");
+  const selected = conditionList(false);
+  chosen.textContent = selected.join("　＋　");
+  topicLabels().forEach((label, index) => {
+    if (index) chosen.append(" 或 ");
+    else if (selected.length) chosen.append("　＋　");
+    const remove = node("button", label, "topic");
+    remove.setAttribute("aria-label", "取消主题 " + label);
+    remove.onclick = () => {
+      const group = topicGroup(label);
+      topics = topics.filter((word) =>
+        group ? topicGroup(word) !== group : topicKey(word) !== topicKey(label),
+      );
+      updateFilters();
+    };
+    chosen.append(remove);
+  });
+  chosen.hidden = !selected.length && !topics.length;
   return total;
 }
 function showHealth() {
@@ -1373,7 +1416,8 @@ $("#chat").onsubmit = guard(async (e) => {
       if (k === "dates") {
         setDateRange(v, requestedShortcut(question));
       } else if (k === "keywords") {
-        topics = v;
+        expandTopics = Boolean(data.topicLabels?.length);
+        topics = expandTopics ? data.topicLabels : v;
         keyword.value = "";
       } else if (k === "exclude") exclude = v;
       else filters[k] = v;

@@ -15,7 +15,7 @@ from flask import Flask, abort, jsonify, request, send_from_directory
 
 from . import admin_auth, analytics
 from .catalog import catalog, record
-from .conversation import MODEL, InputTooLong, plan_search
+from .conversation import MODEL, TOPIC_GROUPS, InputTooLong, plan_search
 from .dedup import consolidate, decisions, review_pending, review_table
 from .discover import SITES, scan
 from .events import TZ
@@ -105,6 +105,7 @@ class Radar(Storage):
             local=not os.getenv("RADAR_ORIGIN"),
             model=MODEL if os.getenv("ATOMENGINE_API_KEY") else None,
             labels=LABELS,
+            topicGroups=TOPIC_GROUPS,
             options=dict(OPTIONS, area=AREA_OPTIONS),
             ratings=RATINGS,
             unknown=UNKNOWN,
