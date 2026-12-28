@@ -118,6 +118,26 @@ article {
   padding: 36px;
   box-shadow: 0 14px 44px #14382409;
 }
+#login .row {
+  align-items: stretch;
+  gap: 10px;
+}
+#code {
+  flex: 1 1 0;
+}
+#send {
+  flex: 0 0 8.5em;
+  min-width: max-content;
+  padding-inline: 10px;
+  color: #006232;
+  font-variant-numeric: tabular-nums;
+}
+#send:disabled {
+  color: #53695f;
+  background: #f5f8f6;
+  opacity: 1;
+  cursor: default;
+}
 h1,
 h2,
 h3,
@@ -327,7 +347,18 @@ footer {
   #login {
     padding: 25px;
   }
+  #send {
+    font-size: 14px;
+  }
   strong {
     font-size: 23px;
+  }
+}
+@media (max-width: 359px) {
+  #login {
+    padding-inline: 16px;
+  }
+  #code {
+    padding-inline: 8px;
   }
 }
