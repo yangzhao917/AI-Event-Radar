@@ -77,6 +77,7 @@ let state,
   topics = [],
   periodView = "全部",
   expandedCities = false,
+  expandedAreas = false,
   pageSize = 30,
   exclude = false,
   chatVersion = 0;
@@ -129,6 +130,7 @@ function clearConditions() {
   filters = {};
   periodView = "全部";
   expandedCities = false;
+  expandedAreas = false;
   dates = ["", ""];
   dateShortcut = "all";
   topics = [];
@@ -253,20 +255,6 @@ function filterPanel() {
         (a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b, "zh-CN"),
       );
     }
-    if (name === "area")
-      options.splice(
-        0,
-        options.length,
-        "中国（含港澳台）",
-        "港澳台",
-        "香港",
-        "澳门",
-        "台湾",
-        "线上",
-        "海外",
-        "其他地区",
-        "未标明",
-      );
     const addChoice = (option, container) => {
       const button = node("button", option || "全部");
       button.setAttribute(
@@ -291,20 +279,24 @@ function filterPanel() {
       addChoice("", buttons);
     for (const [index, option] of options.entries()) {
       if (
-        name !== "city" ||
-        expandedCities ||
+        !["area", "city"].includes(name) ||
+        (name === "city" ? expandedCities : expandedAreas) ||
         index < 9 ||
         choices.includes(option)
       )
         addChoice(option, buttons);
     }
-    if (name === "city" && options.length > 9) {
+    if (["area", "city"].includes(name) && options.length > 9) {
+      const expanded = name === "city" ? expandedCities : expandedAreas;
+      const label = state.labels[name];
       const toggle = node(
         "button",
-        expandedCities ? "收起城市" : "更多城市（" + options.length + "）",
+        expanded ? "收起" + label : "更多" + label + "（" + options.length + "）",
       );
+      toggle.setAttribute("aria-expanded", expanded);
       toggle.onclick = () => {
-        expandedCities = !expandedCities;
+        if (name === "city") expandedCities = !expanded;
+        else expandedAreas = !expanded;
         updateFilters();
       };
       buttons.append(toggle);
@@ -958,16 +950,6 @@ async function load() {
       );
       if (key === "site")
         data.health.forEach((page) => supported.add(page.site));
-      if (key === "area")
-        [
-          "中国（含港澳台）",
-          "港澳台",
-          "香港",
-          "澳门",
-          "台湾",
-          "线上",
-          "海外",
-        ].forEach((x) => supported.add(x));
       const selected = params
         .getAll(key)
         .filter((value) => supported.has(value));

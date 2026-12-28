@@ -19,6 +19,8 @@ from .conversation import MODEL, InputTooLong, plan_search
 from .dedup import consolidate, decisions, review_pending, review_table
 from .discover import SITES, scan
 from .events import TZ
+from .global_events import scopes
+from .regions import AREA_OPTIONS
 from .radar_cache import RadarCache
 from .event_query import query
 from .search import LABELS, OPTIONS, RATINGS, UNKNOWN
@@ -78,6 +80,16 @@ class Radar(Storage):
                 read_snapshot(db, result["items"]) if not browsing and result else []
             )
             timer = dict(db.execute("SELECT * FROM timer").fetchone())
+        items = live if browsing else snapshot
+        # Older snapshots already contain tags. Apply new scopes without rewriting stored runs.
+        for item in items:
+            tags = item.get("tags", {})
+            cities = tags.get("city", [])
+            if cities:
+                groups = dict.fromkeys(
+                    group for city in cities for group in scopes(city)
+                )
+                tags["area"] = list(groups)
         return dict(
             history=history[:50],
             more=len(history) > 50,
@@ -87,13 +99,13 @@ class Radar(Storage):
             expired=len(live) - stats["after"],
             dedup=stats,
             liveCount=sum(not item["ended"] for item in live),
-            items=live if browsing else snapshot,
+            items=items,
             timer=timer,
             busy=self.busy.locked(),
             local=not os.getenv("RADAR_ORIGIN"),
             model=MODEL if os.getenv("ATOMENGINE_API_KEY") else None,
             labels=LABELS,
-            options=OPTIONS,
+            options=dict(OPTIONS, area=AREA_OPTIONS),
             ratings=RATINGS,
             unknown=UNKNOWN,
             today=now().date().isoformat(),

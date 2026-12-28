@@ -7,6 +7,11 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+if __package__:
+    from .regions import CITY_PROVINCE, province_of
+else:
+    from regions import CITY_PROVINCE, province_of
+
 TZ = ZoneInfo("Asia/Shanghai")
 FEED = "https://aieventnow.com/events.ics"
 PLACES = "北京 上海 广州 深圳 杭州 成都 南京 武汉 重庆 西安 天津 苏州 厦门 青岛 长沙 合肥 东莞 郑州 宁波 佛山 无锡 福州 济南 大连 珠海 南昌 沈阳 南宁 海口 三亚 长春 哈尔滨 昆明 贵阳 兰州 石家庄 南通 泉州 温州 嘉兴 常州 台州 金华 宁德 绍兴 太原 中山 惠州 徐州 芜湖 洛阳 烟台 西宁 乌鲁木齐 呼和浩特 银川 拉萨 盐城 昆山 张家口 大理 十堰 邯郸 香港 澳门 台北 新加坡 首尔 东京 伦敦 巴黎 纽约 旧金山 洛杉矶 迪拜 曼谷 吉隆坡 西雅图 悉尼 多伦多 温哥华 线上".split()
@@ -64,6 +69,8 @@ def clean_city(value):
         value = value[4:] if value.startswith("中国") else value[3:]
     if value.startswith("中国") and len(value) > 2:
         value = value[2:]
+    if value in CITY_PROVINCE:
+        return value
     if value not in PLACES and value != "线上+线下":
         value = next((name for name in PLACES if value.startswith(name)), value)
     return value.removesuffix("市") if len(value) > 2 else value
@@ -314,7 +321,11 @@ def area(city):
         return "线上"
     if city in ("", "未标明"):
         return "未标明"
-    if city in DOMESTIC or re.search(r"中国|香港|澳门|台湾|台北|臺北|臺灣|澳門", city):
+    if (
+        city in CITY_PROVINCE
+        or city in DOMESTIC
+        or re.search(r"中国|香港|澳门|台湾|台北|臺北|臺灣|澳門", city)
+    ):
         return "中国（含港澳台）"
     if (
         city in PLACES
@@ -394,15 +405,11 @@ def index_rows(body):
     return rows
 
 
-TAIWAN = "台湾 台北 台中 台南 高雄 新北 新竹 桃园 基隆 花莲 宜兰 彰化 苗栗 屏东 嘉义 澎湖 金门 云林 南投 台东 连江".split()
-
-
 def scopes(city):
-    groups = [area(city)]
-    if city in TAIWAN or "台湾" in city:
-        groups.append("台湾")
-    if city in ("香港", "澳门"):
-        groups.append(city)
-    if len(groups) > 1:
+    province = province_of(city)
+    if not province:
+        return [area(city)]
+    groups = ["中国（含港澳台）", province]
+    if province in ("香港", "澳门", "台湾"):
         groups.append("港澳台")
     return groups

@@ -9,6 +9,8 @@ from urllib.error import HTTPError
 
 from scripts.conversation import MODEL, plan_search
 from scripts.event_query import query
+from scripts.global_events import scopes
+from scripts.regions import PROVINCE_CITIES
 
 
 def response(reason, content):
@@ -50,6 +52,122 @@ class ChatSearchTests(unittest.TestCase):
             self.assertEqual(planner.call_count, attempts, str(logs.output))
             self.assertEqual(plan["changes"], dict(day=["周末"], dates=["", ""]))
             self.assertFalse(plan["reset"])
+
+    def test_province_survives_date_cancellation_and_correction(self):
+        today = date(2026, 12, 29)
+        planner = Mock(
+            return_value=dict(
+                changes=dict(city=["武汉"], dates=["2026-11-30", "2026-12-29"]),
+                keywords=["湖北地区"],
+                reply="以武汉为主",
+            )
+        )
+        first = plan_search("查湖北地区近一个月活动", "", today, planner)
+        self.assertEqual(
+            first["changes"],
+            dict(
+                area=["湖北"],
+                city=[],
+                dates=["2026-11-30", "2026-12-29"],
+            ),
+        )
+        self.assertNotIn("武汉", first["reply"])
+        planner.return_value = dict(
+            changes=dict(city=[], area=[]), reset=True, reply=""
+        )
+        for text in (
+            "把日期取消吧。",
+            "取消日期限制",
+            "日期不限",
+            "请帮我去掉日期筛选",
+            "取消日期，其他条件不变",
+        ):
+            plan = plan_search(text, "地区 · 湖北，费用 · 免费", today, planner)
+            self.assertEqual(plan["changes"], dict(dates=["", ""]))
+            self.assertFalse(plan["reset"])
+        correction = plan_search("我说的是湖北地区。", "城市 · 武汉", today, planner)
+        self.assertEqual(correction["changes"], dict(area=["湖北"], city=[]))
+        self.assertFalse(correction["reset"])
+        planner.assert_called_once()
+
+    def test_hubei_scope_and_explicit_city(self):
+        for city in [*PROVINCE_CITIES["湖北"], "湖北省宜昌市", "神农架林区", "恩施州"]:
+            self.assertEqual(scopes(city), ["中国（含港澳台）", "湖北"])
+        for city in ("上海", "长沙", "上海市湖北路", "未标明"):
+            self.assertNotIn("湖北", scopes(city))
+        offline = Mock(side_effect=TimeoutError())
+        with self.assertLogs("scripts.conversation"):
+            plan = plan_search("湖北地区近一个月活动", "", date(2026, 12, 29), offline)
+            city = plan_search("湖北宜昌的活动", "", date.today(), offline)
+        self.assertEqual(plan["changes"]["area"], ["湖北"])
+        self.assertEqual(plan["changes"]["dates"], ["2026-11-30", "2026-12-29"])
+        self.assertEqual(city["changes"]["city"], ["宜昌"])
+        self.assertEqual(city["changes"]["area"], [])
+
+    def test_all_province_scopes_and_old_labels(self):
+        self.assertEqual(len(PROVINCE_CITIES), 34)
+        for province, cities in PROVINCE_CITIES.items():
+            for city in cities:
+                with self.subTest(province=province, city=city):
+                    self.assertIn(province, scopes(city))
+                    self.assertIn("中国（含港澳台）", scopes(city))
+        for label, area in [
+            ("广东省佛山市", "广东"),
+            ("广西壮族自治区柳州市", "广西"),
+            ("中国江苏省昆山市", "江苏"),
+            ("海南藏族自治州", "青海"),
+            ("新疆维吾尔自治区乌鲁木齐市", "新疆"),
+            ("臺北市", "台湾"),
+        ]:
+            self.assertIn(area, scopes(label))
+
+    def test_province_queries_override_capital_city_guess(self):
+        planner = Mock(
+            return_value=dict(
+                changes=dict(city=["广州"], fee=["免费"]),
+                reply="只看广州",
+                keywords=["广州", "智能体"],
+            )
+        )
+        for text, areas in [
+            ("广东省的免费活动", ["广东"]),
+            ("浙江全省的活动", ["浙江"]),
+            ("广西壮族自治区的活动", ["广西"]),
+            ("江苏、浙江的活动", ["江苏", "浙江"]),
+            ("看江浙沪的活动", ["江苏", "浙江", "上海"]),
+            ("京津冀有哪些活动", ["北京", "天津", "河北"]),
+            ("吉林省的活动", ["吉林"]),
+            ("甘肃的商业合作活动", ["甘肃"]),
+        ]:
+            with self.subTest(text=text):
+                plan = plan_search(text, "", date.today(), planner)
+                self.assertEqual(
+                    plan["changes"],
+                    dict(area=areas, city=[], fee=["免费"], keywords=["智能体"]),
+                )
+        for text, cities in [
+            ("广东省深圳市的活动", ["深圳"]),
+            ("吉林市的活动", ["吉林"]),
+            ("四川成都和重庆", ["成都", "重庆"]),
+            ("浙江温州和宁波", ["宁波", "温州"]),
+            ("青海省海南藏族自治州的活动", ["海南州"]),
+        ]:
+            with self.subTest(text=text):
+                plan = plan_search(text, "", date.today(), planner)
+                self.assertEqual(plan["changes"]["city"], cities)
+                self.assertEqual(plan["changes"]["area"], [])
+
+    def test_only_location_changes_on_region_switch(self):
+        planner = Mock(side_effect=AssertionError("unnecessary cloud call"))
+        for question, provinces in [
+            ("换成江苏省", ["江苏"]),
+            ("我说的是四川地区。", ["四川"]),
+            ("改成广西壮族自治区", ["广西"]),
+            ("只看江浙沪", ["江苏", "浙江", "上海"]),
+        ]:
+            plan = plan_search(question, "免费，湖北，本月", date.today(), planner)
+            self.assertFalse(plan["reset"])
+            self.assertEqual(plan["changes"], dict(area=provinces, city=[]))
 
     def test_single_relaxation_counts(self):
         rows = [

@@ -15,6 +15,7 @@ from pathlib import Path
 from . import behavior
 from .events import TZ
 from .global_events import PLACES
+from .regions import AREA_OPTIONS, CITY_PROVINCE
 from .search import LABELS, OPTIONS, RULES
 
 LOG = logging.getLogger(__name__)
@@ -275,17 +276,13 @@ def search_tags(data):
     for k, values in filters.items():
         if k not in LABELS or not isinstance(values, list):
             continue
-        choices = PLACES if k == "city" else OPTIONS.get(k, [])
+        choices = (
+            dict.fromkeys([*PLACES, *CITY_PROVINCE])
+            if k == "city"
+            else OPTIONS.get(k, [])
+        )
         if k == "area":
-            choices = [
-                "中国（含港澳台）",
-                "线上",
-                "海外",
-                "港澳台",
-                "台湾",
-                "香港",
-                "澳门",
-            ]
+            choices = AREA_OPTIONS
         if k == "site":
             from .discover import SITES
 

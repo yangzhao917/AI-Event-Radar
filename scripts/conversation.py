@@ -10,6 +10,14 @@ from urllib.request import Request, build_opener
 
 from .discover import NoRedirect
 from .global_events import PLACES
+from .regions import (
+    AREA_OPTIONS,
+    CITY_ALIASES,
+    CITY_PROVINCE,
+    PROVINCE_CITIES,
+    PROVINCE_NAMES,
+    province_of,
+)
 from .priority import schedule_info as schedule_info
 from .search import OPTIONS, RULES
 
@@ -28,21 +36,100 @@ def date_range(query, today):
     if "本月" in query:
         next_month = (today.replace(day=28) + timedelta(days=4)).replace(day=1)
         return today, next_month - timedelta(days=1)
+    if re.search("近一个月|近一月|近30天", query):
+        return today - timedelta(days=29), today
     if re.search("两周|2周|14天|近期|最近", query):
         return today, today + timedelta(days=13)
     if re.search("未来一周|未来7天", query):
         return today, today + timedelta(days=6)
 
 
+REGION_PATTERN = re.compile("|".join(sorted(PROVINCE_NAMES, key=len, reverse=True)))
+CITY_OPTIONS = list(dict.fromkeys([*PLACES, *CITY_PROVINCE]))
+DIRECT_CITIES = {"上海", "北京", "天津", "重庆", "香港", "澳门"}
+REGION_GROUPS = {"江浙沪": ["江苏", "浙江", "上海"], "京津冀": ["北京", "天津", "河北"]}
+
+
+def requested_provinces(question):
+    names = []
+    for group, members in REGION_GROUPS.items():
+        if group in question:
+            names.extend(members)
+    for match in REGION_PATTERN.finditer(question):
+        province = PROVINCE_NAMES[match[0]]
+        if question.startswith(("吉林市", "海南州", "海南藏族自治州"), match.start()):
+            continue
+        names.append(province)
+    return list(dict.fromkeys(names))
+
+
+AMBIGUOUS_CITIES = {
+    "合作",
+    "东方",
+    "来宾",
+    "灯塔",
+    "朝阳",
+    "阿里",
+    "安宁",
+    "大同",
+    "白银",
+    "无为",
+    "兴安",
+}
+
+
+def named_cities(question, province):
+    if province in DIRECT_CITIES:
+        return [province]
+    names = []
+    for city in PROVINCE_CITIES[province]:
+        if city not in question:
+            continue
+        if city == province and city + "市" not in question:
+            continue
+        if city in AMBIGUOUS_CITIES and not (
+            city + "市" in question
+            or city + "地区" in question
+            or province + city in question
+            or province + "省" + city in question
+        ):
+            continue
+        names.append(city)
+    return [
+        name
+        for name in names
+        if not any(name != other and name in other for other in names)
+    ]
+
+
+def regional_filter(question):
+    for full, short in CITY_ALIASES.items():
+        question = question.replace(full, short)
+    provinces = requested_provinces(question)
+    if not provinces:
+        if "吉林市" in question:
+            return dict(area=[], city=["吉林"])
+        if "海南州" in question:
+            return dict(area=[], city=["海南州"])
+        return None
+    if all(name in DIRECT_CITIES for name in provinces):
+        return None
+    if not re.search("全省|全区|不只|不限于|不限城市", question):
+        selected = [named_cities(question, province) for province in provinces]
+        if all(selected):
+            return dict(area=[], city=[city for group in selected for city in group])
+    return dict(area=provinces, city=[])
+
+
 def geography(query, changes):
-    if re.search("全部地区|不限地区|全球|所有地区|不限城市", query):
+    region = regional_filter(query)
+    if region:
+        changes.update(region)
+        return region
+    elif re.search("全部地区|不限地区|全球|所有地区|不限城市", query):
         changes.update(city=[], area=[])
     elif "港澳台" in query and not re.search("全国|中国|含港澳台", query):
         changes.update(city=[], area=["港澳台"])
-    elif "台湾" in query and not any(
-        x in query for x in ("台北", "台南", "台中", "高雄")
-    ):
-        changes.update(city=[], area=["台湾"])
     elif "全国" in query or "中国" in query:
         changes.update(city=[], area=["中国（含港澳台）"])
     elif "海外" in query and not changes.get("city"):
@@ -140,12 +227,13 @@ def decode_plan(payload):
 def cloud_plan(question, context, today, storage=None):
     schema = dict(
         city=PLACES,
-        area=["中国（含港澳台）", "海外", "线上", "港澳台", "台湾", "香港", "澳门"],
+        area=AREA_OPTIONS,
         **OPTIONS,
     )
     instruction = f"""你是全球活动检索器，中国优先，包含港澳台，今天为上海时间{today}。只输出一个 JSON 对象，不输出代码块。
 格式 {{"changes":{{}},"reply":"一句简短中文说明检索意图"}}。
 仅参考当前有效条件。补充或修改条件时保留未涉及组。明确重新搜索或发起独立新查询时在顶层加 "reset":true，并完整给出新条件。换城市、加条件、取消单个条件都不是重新搜索。
+省份和自治区用 area，清空 city，不得只选省会或代表城市。多个省份放在同一数组。地名不作关键词。明确指定城市时用 city。
 日期范围与星期分开，周末仅用 day，除非指定哪一周。不限日期时清除 dates。
 changes 只包含本轮要更新的筛选组，同组多选为或，不同组为且。只用以下键和枚举数组 {json.dumps(schema, ensure_ascii=False)}。
 可另用 dates 指定开场日期闭区间 [YYYY-MM-DD,YYYY-MM-DD]，exclude 布尔值排除营销推广。
@@ -217,8 +305,8 @@ def failure_reason(exc):
 
 def validated_changes(result):
     allowed = dict(
-        city=PLACES,
-        area=["中国（含港澳台）", "海外", "线上", "港澳台", "台湾", "香港", "澳门"],
+        city=CITY_OPTIONS,
+        area=AREA_OPTIONS,
         **OPTIONS,
     )
     changes = {}
@@ -244,7 +332,55 @@ def validated_changes(result):
     return changes
 
 
+CLEAR_DATE = re.compile(
+    r"(?:把|将)?(?:日期(?:范围|限制|条件|筛选)?(?:取消|去掉|清除|清空|不限|移除)|"
+    r"(?:不限|取消|去掉|清除|清空|移除)日期(?:范围|限制|条件|筛选)?)"
+)
+
+
+def date_only_request(question, today):
+    text = re.sub(r"[\s，。！？,.!?]", "", question)
+    text = re.sub(r"^(?:请)?(?:帮我)?(?:只)?", "", text).removesuffix("吧")
+    text = re.sub(r"(?:其他|其它|其余)(?:筛选)?(?:条件)?(?:保持)?不变$", "", text)
+    if CLEAR_DATE.fullmatch(text):
+        return ["", ""], "已取消日期限制，其他筛选条件不变。"
+    if re.fullmatch(
+        r"(?:换成|改成|只看|换到)?(?:今天|明天|本周|下周|这周|本月|未来一周|未来7天|近一个月|近30天)",
+        text,
+    ):
+        start, end = date_range(text, today)
+        return [start.isoformat(), end.isoformat()], "已更新日期，其他筛选条件不变。"
+
+
 def plan_search(question, context, today, planner=cloud_plan, storage=None):
+    date_change = date_only_request(question, today)
+    if date_change:
+        dates, reply = date_change
+        return dict(
+            changes=dict(dates=dates), reply=reply, engine="本地规则", reset=False
+        )
+    location = re.sub(r"^(?:我说的是|我是说|换成|改成|只看)", "", question)
+    location = re.sub(r"(?:地区|全省|全区)?[。！!？?]?$", "", location)
+    if location in REGION_GROUPS or (
+        location in PROVINCE_NAMES and location not in DIRECT_CITIES
+    ):
+        provinces = REGION_GROUPS.get(location) or [PROVINCE_NAMES[location]]
+        return dict(
+            changes=dict(area=provinces, city=[]),
+            reply=f"已切换到{'、'.join(provinces)}，其他筛选条件不变。",
+            engine="本地规则",
+            reset=False,
+        )
+    city = location.removesuffix("市") if location not in CITY_PROVINCE else location
+    if city in CITY_PROVINCE and (
+        location != question or (city not in PLACES and city not in AMBIGUOUS_CITIES)
+    ):
+        return dict(
+            changes=dict(area=[], city=[city]),
+            reply=f"已切换到{city}，其他筛选条件不变。",
+            engine="本地规则",
+            reset=False,
+        )
     restart = bool(
         re.search(r"^(?:请)?(?:重新搜|重新查|重新找|重置|清空条件|从头搜)", question)
     )
@@ -296,8 +432,23 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
             engine = "本地规则"
             break
 
-    geography(question, changes)
-    if re.search("不限日期|日期不限|取消日期|不限于本周|所有周末|每个周末", question):
+    region = geography(question, changes)
+    if region:
+        if changes.get("keywords"):
+            changes["keywords"] = [
+                word
+                for word in changes["keywords"]
+                if not province_of(word.removesuffix("地区"))
+                or word in AMBIGUOUS_CITIES
+            ]
+            if not changes["keywords"]:
+                del changes["keywords"]
+        if engine == MODEL:
+            names = "、".join(region["area"] or region["city"])
+            reply = f"按{names}筛选活动。"
+    if CLEAR_DATE.search(question) or re.search(
+        "不限于本周|所有周末|每个周末", question
+    ):
         changes["dates"] = ["", ""]
     if re.search("不限时间|时间不限|取消时间限制", question):
         changes.update(dates=["", ""], day=[], period=[])
