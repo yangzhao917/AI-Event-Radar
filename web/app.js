@@ -1258,9 +1258,7 @@ $("#chat").onsubmit = guard(async (e) => {
       data.reply +
       "　匹配 " +
       count +
-      (count ? " 条。可继续补充条件或点重置。" : " 条。" + $("#rows .empty").textContent) +
-      " · " +
-      data.engine;
+      (count ? " 条。可继续补充条件或点重置。" : " 条。" + $("#rows .empty").textContent);
   } catch (error) {
     if (version === chatVersion && !input.value) input.value = question;
     answer.textContent = error.message;
