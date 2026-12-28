@@ -347,6 +347,21 @@ def general_ai_browse(question, changes):
     return not BROWSE_WORDS.sub("", AI_NAME.sub("", text))
 
 
+def covered_by_categories(term, changes):
+    """Only suppress exact category names and aliases, never narrower subjects."""
+    labels = {
+        name.replace(" ", "").lower()
+        for key in OPTIONS
+        for name in changes.get(key, [])
+    }
+    if "agent" in labels:
+        labels.update(("智能体", "ai智能体", "aiagent", "agents"))
+    if "大模型" in labels:
+        labels.update(("llm", "llms", "大语言模型"))
+    parts = re.split(r"或者|以及|或|和|与|、|[,，/]|\s+or\s+", term, flags=re.IGNORECASE)
+    return all(re.sub(r"\s+", "", part).lower() in labels for part in parts)
+
+
 def normalize_ai_intent(question, changes, generic):
     # Removing an invented change preserves a previous turn's selection.
     # An empty list would actively clear it.
@@ -368,6 +383,7 @@ def normalize_ai_intent(question, changes, generic):
             word
             for word in changes["keywords"]
             if not AI_NAME.fullmatch(word.removesuffix("活动").strip())
+            and not covered_by_categories(word, changes)
         ]
         if terms:
             changes["keywords"] = terms
@@ -516,7 +532,7 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
                 term
                 and term.lower() != "ai"
                 and not province_of(term)
-                and not any(term in changes.get(key, []) for key in OPTIONS)
+                and not covered_by_categories(term, changes)
             ):
                 changes["keywords"] = [term]
     span = date_range(question, today)

@@ -266,6 +266,24 @@ class ChatSearchTests(unittest.TestCase):
         plan = plan_search("不限主题的 AI 活动", "灵巧手", date.today(), planner)
         self.assertEqual(plan["changes"], dict(keywords=[]))
 
+    def test_category_aliases_do_not_become_extra_required_text(self):
+        for term in ("大模型或智能体", "LLM、Agent", "智能体", "大模型和 AI Agent"):
+            for keywords in (None, [], [term], ["大模型", "智能体"]):
+                with self.subTest(term=term, keywords=keywords):
+                    planner = Mock(return_value=dict(
+                        changes=dict(tech=["大模型", "Agent"]), keywords=keywords, reply=""
+                    ))
+                    plan = plan_search(f"关于{term}的活动", "", date.today(), planner)
+                    self.assertEqual(plan["changes"]["tech"], ["大模型", "Agent"])
+                    self.assertFalse(plan["changes"].get("keywords"))
+
+        for term in ("医疗智能体", "大模型推理加速", "Cursor", "智能体安全"):
+            planner = Mock(return_value=dict(
+                changes=dict(tech=["大模型", "Agent", "AI 编程"]), reply=""
+            ))
+            plan = plan_search(f"关于{term}的活动", "", date.today(), planner)
+            self.assertEqual(plan["changes"]["keywords"], [term])
+
     def test_topic_survives_nested_or_missing_keywords(self):
         for keywords, expected in [
             (["灵巧手", "dexterous hand"], ["灵巧手", "dexterous hand"]),
