@@ -1,9 +1,25 @@
 """Filter public event rows and return only the requested result window."""
 
+import re
 from collections import Counter
 from itertools import islice
 
 from .search import LABELS
+
+
+def event_start(row):
+    day = row.get("date")
+    clock = re.match(r"^(\d{1,2}):(\d{2})", row.get("time") or "") if day else None
+    minutes = int(clock[1]) * 60 + int(clock[2]) if clock else -1
+    return day or "", minutes
+
+
+def exchange_priority(row):
+    return (
+        bool(row.get("ended")),
+        "中国（含港澳台）" not in row["tags"].get("area", []),
+        0 if row.get("ended") else -row.get("priority", 0),
+    )
 
 
 def query(rows, params):
@@ -80,11 +96,13 @@ def query(rows, params):
             found.append(row)
         elif len(failed) == 1 and not found:
             alternatives[failed[0]] += 1
-    if sort == "date":
-        found.sort(key=lambda r: (r.get("date") or "9999", r.get("time") or ""))
+    # Stable grouping keeps the latest start first within each group.
+    found.sort(key=event_start, reverse=True)
+    if sort == "priority":
+        found.sort(key=exchange_priority)
     elif sort == "new":
         found.sort(key=lambda r: r.get("change") != "新增")
-    elif sort:
+    elif sort and sort != "date":
         found.sort(key=lambda r: sort not in r["tags"]["value"])
     result = dict(items=found[:limit], total=len(found))
     if not found:

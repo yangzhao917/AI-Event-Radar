@@ -8,6 +8,8 @@ import threading
 import time
 from collections import Counter
 
+from .event_query import event_start
+
 
 def encode(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
@@ -35,7 +37,11 @@ def views(data):
         "site": sorted({s for r in rows for s in r["tags"]["site"]}),
     }
     discover = dict(
-        base, items=rows[:30], total=len(rows), options=options, cityCounts=cities
+        base,
+        items=sorted(rows, key=event_start, reverse=True)[:30],
+        total=len(rows),
+        options=options,
+        cityCounts=cities,
     )
     return {
         "full": data,

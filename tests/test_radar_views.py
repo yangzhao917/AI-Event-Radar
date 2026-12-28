@@ -36,6 +36,29 @@ class RadarViews(unittest.TestCase):
         self.assertEqual(42, len(parts["full"]["items"]))
         self.assertIn("coverage", parts["history"]["history"][0])
 
+    def test_start_order_before_limit(self):
+        rows = self.data["items"]
+        rows[0].update(date=None, time="18:00")
+        rows[1].update(time="全天")
+        rows[2].update(time="9:00–20:00")
+        rows[3].update(time="14:00–16:00")
+        rows[-1].update(date="2030-01-02")
+        first_page = views(self.data)["discover"]["items"]
+        self.assertEqual(first_page, query(rows, {})["items"])
+        self.assertEqual(first_page[:4], [rows[-1], rows[3], rows[2], rows[1]])
+        self.assertEqual(query(rows, dict(sort="date", limit=1))["items"], [rows[-1]])
+        self.assertEqual(query(rows, dict(limit=50))["items"][-1], rows[0])
+
+    def test_latest_first_within_priority_groups(self):
+        rows = [dict(listing(i), ended=False, date=f"2030-01-0{i}") for i in range(1, 5)]
+        for row in rows[:2]:
+            row.update(change="新增", priority=10)
+            row["tags"]["value"] = ["技术深度", "嘉宾资历", "人脉价值"]
+        for sort in ("priority", "new", "技术深度", "嘉宾资历", "人脉价值"):
+            with self.subTest(sort=sort):
+                result = query(rows, dict(sort=sort))
+                self.assertEqual([r["url"] for r in result["items"]], ["2", "1", "4", "3"])
+
     def test_filter(self):
         result = query(
             self.data["items"],

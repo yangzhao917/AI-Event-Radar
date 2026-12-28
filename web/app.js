@@ -131,7 +131,8 @@ function clearConditions() {
   dates = ["", ""];
   topics = [];
   exclude = false;
-  keyword.value = sort.value = "";
+  keyword.value = "";
+  sort.value = "date";
 }
 function reset() {
   clearConditions();
@@ -362,6 +363,22 @@ function conditionList() {
   if (exclude) choices.push("排除推广");
   return choices;
 }
+function startMinutes(item) {
+  const clock = /^(\d{1,2}):(\d{2})/.exec(item.time || "");
+  return clock ? Number(clock[1]) * 60 + Number(clock[2]) : -1;
+}
+function latestFirst(a, b) {
+  if (!a.date || !b.date) return Number(!!b.date) - Number(!!a.date);
+  return b.date.localeCompare(a.date) || startMinutes(b) - startMinutes(a);
+}
+function exchangePriority(a, b) {
+  const domestic = (row) => Number(!!row.tags.area?.includes("中国（含港澳台）"));
+  return (
+    Number(!!a.ended) - Number(!!b.ended) ||
+    domestic(b) - domestic(a) ||
+    (a.ended ? 0 : (b.priority ?? 0) - (a.priority ?? 0))
+  );
+}
 function results() {
   const words = keyword.value.toLowerCase().trim().split(/\s+/);
   const rows = source().filter((item) => {
@@ -392,17 +409,13 @@ function results() {
       words.every((word) => text.includes(word))
     );
   });
-  if (sort.value === "date")
-    rows.sort(
-      (a, b) =>
-        (a.date || "9999").localeCompare(b.date || "9999") ||
-        a.time?.localeCompare(b.time),
-    );
+  rows.sort(latestFirst);
+  if (sort.value === "priority") rows.sort(exchangePriority);
   else if (sort.value === "new")
     rows.sort(
       (a, b) => Number(b.change === "新增") - Number(a.change === "新增"),
     );
-  else if (sort.value)
+  else if (sort.value && sort.value !== "date")
     rows.sort(
       (a, b) =>
         Number(b.tags.value.includes(sort.value)) -
@@ -574,7 +587,7 @@ async function render(initial = false, mode = null) {
       periodView !== "全部" ||
       Object.values(filters).some((v) => v.length) ||
       keyword.value ||
-      sort.value ||
+      sort.value !== "date" ||
       dates.some(Boolean) ||
       topics.length ||
       exclude ||
