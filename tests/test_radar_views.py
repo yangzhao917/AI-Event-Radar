@@ -67,6 +67,18 @@ class RadarViews(unittest.TestCase):
             self.assertEqual(options[name], [])
         self.assertNotIn("未标明", options["fee"])
 
+    def test_linked_locations_cover_all_pages_and_shared_areas(self):
+        rows = self.data["items"]
+        for row in rows:
+            row["tags"]["area"] = ["中国（含港澳台）", "上海"]
+        rows[-2]["tags"].update(area=["中国（含港澳台）", "湖北"], city=["武汉"])
+        rows[-1]["tags"].update(area=["中国（含港澳台）", "湖北"], city=["襄阳"])
+        linked = views(self.data)["discover"]["citiesByArea"]
+        self.assertEqual(linked["上海"], ["上海"])
+        self.assertEqual(set(linked["湖北"]), {"武汉", "襄阳"})
+        self.assertEqual(set(linked["中国（含港澳台）"]), {"上海", "武汉", "襄阳"})
+        self.assertNotIn("青海", linked)
+
     def test_start_order_before_limit(self):
         rows = self.data["items"]
         rows[0].update(date=None, time="18:00")

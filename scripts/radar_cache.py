@@ -34,8 +34,11 @@ def views(data):
     # Discover returns only 30 cards. Build choices from the whole snapshot first.
     values = defaultdict(set)
     cities = Counter()
+    cities_by_area = defaultdict(set)
     for row in rows:
         cities.update(row["tags"]["city"])
+        for area in row["tags"].get("area", []):
+            cities_by_area[area].update(row["tags"]["city"])
         for key, tags in row["tags"].items():
             values[key].update(tags)
     options = {}
@@ -55,6 +58,7 @@ def views(data):
         total=len(rows),
         options=options,
         cityCounts=cities,
+        citiesByArea={area: sorted(names) for area, names in cities_by_area.items()},
         # Old shared links should still match zero rows instead of dropping the filter.
         knownAreas=data["options"].get("area", []),
     )

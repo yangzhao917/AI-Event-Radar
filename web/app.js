@@ -210,10 +210,33 @@ function filterLabel(group, value) {
 function selectedLabels(group, values) {
   return [...new Set(values.map((value) => filterLabel(group, value)))];
 }
+function locationPairs(localRows) {
+  if (localRows)
+    return localRows.flatMap(({ tags }) =>
+      (tags?.area || []).map((area) => [area, tags.city || []]),
+    );
+  return state.citiesByArea ? Object.entries(state.citiesByArea) : null;
+}
+function linkedOptions(name, pairs) {
+  if (!pairs) return null;
+  const { area = [], city = [] } = filters;
+  if (name === "city" && area.length)
+    return new Set(
+      pairs.flatMap(([key, names]) => (area.includes(key) ? names : [])),
+    );
+  if (name === "area" && city.length)
+    return new Set(
+      pairs
+        .filter(([, names]) => names.some((v) => city.includes(v)))
+        .map(([key]) => key),
+    );
+  return null;
+}
 function filterPanel() {
   syncDateButtons();
   const panel = $("#filters");
   const localRows = tab === "saved" || snapshot ? source() : null;
+  const pairs = locationPairs(localRows);
   panel.replaceChildren();
   const more = node("details");
   more.append(node("summary", "人工评级"));
@@ -253,14 +276,21 @@ function filterPanel() {
     const available = localRows
       ? new Set(localRows.flatMap((item) => item.tags?.[name] || []))
       : new Set(state.options[name] || []);
+    const choices = filters[name] || [];
+    const linked = linkedOptions(name, pairs);
+    // Keep selected options removable when the opposite group narrows.
+    if (linked)
+      for (const value of available)
+        if (!linked.has(value) && !choices.includes(value)) available.delete(value);
     const rawOptions = localRows && ["city", "site"].includes(name)
       ? [...available].sort()
       : state.options[name] || [];
     const options = rawOptions.filter(
-      (v) => filterLabel(name, v) !== "其他" && (name !== "area" || available.has(v)),
+      (v) =>
+        filterLabel(name, v) !== "其他" &&
+        (!["area", "city"].includes(name) || available.has(v)),
     );
     const other = [...available].filter((v) => filterLabel(name, v) === "其他");
-    const choices = filters[name] || [];
     const visibleCount = name === "area" ? 7 : 9;
     if (name === "city") {
       const counts = new Map(localRows ? [] : Object.entries(state.cityCounts || {}));
@@ -286,6 +316,12 @@ function filterPanel() {
           : selected
             ? choices.filter((v) => !values.includes(v))
             : [...choices, ...values];
+        if (selected && filters[name].length && ["area", "city"].includes(name)) {
+          const otherGroup = name === "area" ? "city" : "area";
+          const allowed = linkedOptions(otherGroup, pairs);
+          if (allowed && filters[otherGroup]?.length)
+            filters[otherGroup] = filters[otherGroup].filter((v) => allowed.has(v));
+        }
         updateFilters();
       };
       buttons.append(button);
