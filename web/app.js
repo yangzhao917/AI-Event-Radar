@@ -201,12 +201,21 @@ function syncDateButtons() {
     button.setAttribute("aria-pressed", range === dateShortcut);
   }
 }
+// Group missing information for display while keeping source tags for queries.
+function filterLabel(group, value) {
+  return value === state.unknown || (group === "area" && value === "其他地区")
+    ? "其他"
+    : value;
+}
+function selectedLabels(group, values) {
+  return [...new Set(values.map((value) => filterLabel(group, value)))];
+}
 function filterPanel() {
   syncDateButtons();
   const panel = $("#filters");
   panel.replaceChildren();
   const more = node("details");
-  more.append(node("summary", "人工评级与未标明项"));
+  more.append(node("summary", "人工评级"));
   if (tab === "discover" && !snapshot) {
     const group = node("div", "", "group"),
       choices = node("div", "", "switches");
@@ -239,12 +248,16 @@ function filterPanel() {
   ]) {
     const block = node("div", "", "group"),
       buttons = node("div", "", "switches");
-    const options =
+    const rawOptions =
       state.options[name] ||
       [...new Set(source().flatMap((item) => item.tags[name] || []))]
         .sort()
         .reverse();
+    const options = rawOptions.filter((v) => filterLabel(name, v) !== "其他");
+    const other = rawOptions.filter((v) => filterLabel(name, v) === "其他");
+    if (!other.includes(state.unknown)) other.push(state.unknown);
     const choices = filters[name] || [];
+    const visibleCount = name === "area" ? 7 : 9;
     if (name === "city") {
       const counts = new Map(Object.entries(state.cityCounts || {}));
       if (!state.cityCounts)
@@ -255,38 +268,36 @@ function filterPanel() {
         (a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b, "zh-CN"),
       );
     }
-    const addChoice = (option, container) => {
+    const addChoice = (option, values = [option]) => {
       const button = node("button", option || "全部");
-      button.setAttribute(
-        "aria-pressed",
-        option ? choices.includes(option) : !choices.length,
-      );
-      button.setAttribute(
-        "aria-label",
-        state.labels[name] + " " + button.textContent,
-      );
+      const selected = option
+        ? values.some((v) => choices.includes(v))
+        : !choices.length;
+      button.setAttribute("aria-pressed", selected);
+      button.setAttribute("aria-label", state.labels[name] + " " + button.textContent);
+      if (option === "其他") button.title = "信息未明确或无法归类";
       button.onclick = () => {
         filters[name] = !option
           ? []
-          : choices.includes(option)
-            ? choices.filter((v) => v !== option)
-            : [...choices, option];
+          : selected
+            ? choices.filter((v) => !values.includes(v))
+            : [...choices, ...values];
         updateFilters();
       };
-      container.append(button);
+      buttons.append(button);
     };
     if (["area", "city", "fee", "day", "period", "site"].includes(name))
-      addChoice("", buttons);
+      addChoice("");
     for (const [index, option] of options.entries()) {
       if (
         !["area", "city"].includes(name) ||
         (name === "city" ? expandedCities : expandedAreas) ||
-        index < 9 ||
+        index < visibleCount ||
         choices.includes(option)
       )
-        addChoice(option, buttons);
+        addChoice(option);
     }
-    if (["area", "city"].includes(name) && options.length > 9) {
+    if (["area", "city"].includes(name) && options.length > visibleCount) {
       const expanded = name === "city" ? expandedCities : expandedAreas;
       const label = state.labels[name];
       const toggle = node(
@@ -301,14 +312,7 @@ function filterPanel() {
       };
       buttons.append(toggle);
     }
-    if (name in state.ratings) addChoice(state.unknown, buttons);
-    else {
-      const missing = node("div", "", "group"),
-        row = node("div", "", "switches");
-      missing.append(node("strong", state.labels[name]), row);
-      addChoice(state.unknown, row);
-      more.append(missing);
-    }
+    addChoice("其他", other);
     block.append(
       node("strong", state.labels[name].replace("活动价值线索", "活动价值")),
       buttons,
@@ -349,7 +353,7 @@ function filterPanel() {
     more,
     node(
       "p",
-      "同组任选，跨组同时满足。日期按列表月日与星期推算，未标明日期的活动不参与日期筛选。",
+      "同组任选，跨组同时满足。「其他」包含信息未明确或无法归类的活动。日期不明的活动不参与日期筛选。",
       "note",
     ),
   );
@@ -387,7 +391,7 @@ function updateFilters(initial = false, mode = "filter") {
 function conditionList() {
   const choices = Object.entries(filters)
     .filter(([, v]) => v.length)
-    .map(([k, v]) => state.labels[k] + " · " + v.join(" 或 "));
+    .map(([k, v]) => state.labels[k] + " · " + selectedLabels(k, v).join(" 或 "));
   if (periodView !== "全部") choices.push(periodView);
   if (dates.some(Boolean))
     choices.push((dates[0] || "不限") + " 至 " + (dates[1] || "不限"));
@@ -948,6 +952,7 @@ async function load() {
       const supported = new Set(
         data.options[key] || data.items.flatMap((item) => item.tags[key] || []),
       );
+      supported.add(data.unknown);
       if (key === "site")
         data.health.forEach((page) => supported.add(page.site));
       const selected = params
