@@ -6,9 +6,10 @@ import os
 import secrets
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 
 from .event_query import event_start
+from .search import UNKNOWN
 
 
 def encode(data):
@@ -30,18 +31,32 @@ def views(data):
         ],
     }
     rows = data["items"]
-    cities = Counter(city for r in rows for city in r["tags"]["city"])
-    options = {
-        **data["options"],
-        "city": list(cities),
-        "site": sorted({s for r in rows for s in r["tags"]["site"]}),
-    }
+    # Discover returns only 30 cards. Build choices from the whole snapshot first.
+    values = defaultdict(set)
+    cities = Counter()
+    for row in rows:
+        cities.update(row["tags"]["city"])
+        for key, tags in row["tags"].items():
+            values[key].update(tags)
+    options = {}
+    for key, labels in data["options"].items():
+        options[key] = [
+            label
+            for label in labels
+            if label != UNKNOWN and (key != "area" or label in values[key])
+        ]
+        if UNKNOWN in values[key]:
+            options[key].append(UNKNOWN)
+    options["city"] = list(cities)
+    options["site"] = sorted(values["site"])
     discover = dict(
         base,
         items=sorted(rows, key=event_start, reverse=True)[:30],
         total=len(rows),
         options=options,
         cityCounts=cities,
+        # Old shared links should still match zero rows instead of dropping the filter.
+        knownAreas=data["options"].get("area", []),
     )
     return {
         "full": data,

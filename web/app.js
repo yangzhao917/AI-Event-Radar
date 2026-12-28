@@ -213,6 +213,7 @@ function selectedLabels(group, values) {
 function filterPanel() {
   syncDateButtons();
   const panel = $("#filters");
+  const localRows = tab === "saved" || snapshot ? source() : null;
   panel.replaceChildren();
   const more = node("details");
   more.append(node("summary", "人工评级"));
@@ -248,20 +249,23 @@ function filterPanel() {
   ]) {
     const block = node("div", "", "group"),
       buttons = node("div", "", "switches");
-    const rawOptions =
-      state.options[name] ||
-      [...new Set(source().flatMap((item) => item.tags[name] || []))]
-        .sort()
-        .reverse();
-    const options = rawOptions.filter((v) => filterLabel(name, v) !== "其他");
-    const other = rawOptions.filter((v) => filterLabel(name, v) === "其他");
-    if (!other.includes(state.unknown)) other.push(state.unknown);
+    // Saved events and historical snapshots have their own set of available tags.
+    const available = localRows
+      ? new Set(localRows.flatMap((item) => item.tags?.[name] || []))
+      : new Set(state.options[name] || []);
+    const rawOptions = localRows && ["city", "site"].includes(name)
+      ? [...available].sort()
+      : state.options[name] || [];
+    const options = rawOptions.filter(
+      (v) => filterLabel(name, v) !== "其他" && (name !== "area" || available.has(v)),
+    );
+    const other = [...available].filter((v) => filterLabel(name, v) === "其他");
     const choices = filters[name] || [];
     const visibleCount = name === "area" ? 7 : 9;
     if (name === "city") {
-      const counts = new Map(Object.entries(state.cityCounts || {}));
-      if (!state.cityCounts)
-        for (const item of source())
+      const counts = new Map(localRows ? [] : Object.entries(state.cityCounts || {}));
+      if (localRows)
+        for (const item of localRows)
           for (const city of item.tags.city)
             counts.set(city, (counts.get(city) || 0) + 1);
       options.sort(
@@ -312,7 +316,7 @@ function filterPanel() {
       };
       buttons.append(toggle);
     }
-    addChoice("其他", other);
+    if (other.length) addChoice("其他", other);
     block.append(
       node("strong", state.labels[name].replace("活动价值线索", "活动价值")),
       buttons,
@@ -498,7 +502,7 @@ function eventCard(item, saved) {
     else all.set(item.url, item);
     localStorage.setItem("radarSaved", JSON.stringify([...all]));
     activityAction(item, isSaved ? "unsave" : "save");
-    if (tab === "saved") render();
+    if (tab === "saved") updateFilters(true);
     else card.replaceWith(eventCard(item, all));
   });
   line.append(
@@ -952,6 +956,8 @@ async function load() {
       const supported = new Set(
         data.options[key] || data.items.flatMap((item) => item.tags[key] || []),
       );
+      if (key === "area")
+        for (const area of data.knownAreas || []) supported.add(area);
       supported.add(data.unknown);
       if (key === "site")
         data.health.forEach((page) => supported.add(page.site));

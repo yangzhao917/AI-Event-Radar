@@ -36,6 +36,37 @@ class RadarViews(unittest.TestCase):
         self.assertEqual(42, len(parts["full"]["items"]))
         self.assertIn("coverage", parts["history"]["history"][0])
 
+    def test_visible_choices_use_whole_snapshot(self):
+        self.data["options"] = dict(
+            area=["上海", "湖北", "青海", "其他地区", "未标明"],
+            fee=["免费", "收费"],
+            day=["工作日", "周末"],
+        )
+        for row in self.data["items"]:
+            row["tags"].update(area=["上海"], day=["工作日"])
+        self.data["items"][-1]["tags"].update(
+            area=["湖北"], city=["宜昌"], fee=["未标明"]
+        )
+        parts = views(self.data)
+        options = parts["discover"]["options"]
+        self.assertEqual(options["area"], ["上海", "湖北"])
+        self.assertEqual(options["city"], ["上海", "宜昌"])
+        self.assertEqual(options["fee"], ["免费", "收费", "未标明"])
+        self.assertNotIn("未标明", options["site"])
+        self.assertNotIn("未标明", options["day"])
+        self.assertNotIn("未标明", parts["full"]["options"]["fee"])
+        self.data["items"][-1]["tags"].update(
+            area=["未标明"], site=["未标明"], city=["未标明"]
+        )
+        options = views(self.data)["discover"]["options"]
+        for name in ("area", "city", "site"):
+            self.assertEqual(options[name].count("未标明"), 1)
+        self.data["items"] = []
+        options = views(self.data)["discover"]["options"]
+        for name in ("area", "city", "site"):
+            self.assertEqual(options[name], [])
+        self.assertNotIn("未标明", options["fee"])
+
     def test_start_order_before_limit(self):
         rows = self.data["items"]
         rows[0].update(date=None, time="18:00")
