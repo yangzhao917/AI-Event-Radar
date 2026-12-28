@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 from datetime import date
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
@@ -19,8 +20,8 @@ from .regions import (
     province_of,
 )
 from .priority import schedule_info as schedule_info
-from .search import OPTIONS, RULES
-from .search_dates import date_range
+from .search import OPTIONS, RATINGS, RULES
+from .search_dates import PERIOD, date_range
 
 
 REGION_PATTERN = re.compile("|".join(sorted(PROVINCE_NAMES, key=len, reverse=True)))
@@ -217,7 +218,8 @@ def cloud_plan(question, context, today, storage=None):
 changes 只包含本轮要更新的筛选组，同组多选为或，不同组为且。只用以下键和枚举数组 {json.dumps(schema, ensure_ascii=False)}。
 可另用 dates 指定开场日期闭区间 [YYYY-MM-DD,YYYY-MM-DD]，exclude 布尔值排除营销推广。
 条件取消用空数组，取消日期用 ["",""]。未提及的组不写。城市变更只改城市。只有明确要求人工评级时使用评级。
-单纯提到AI不添加标签。技术沙龙用沙龙，不附加技术交流。具体主题必须在顶层 keywords 中保留，最多四个同义检索词（任一命中），不能用宽泛的上位词代替具体主题。没有则省略，明确清除用空数组。
+平台默认收录 AI 活动。“AI”“人工智能”“Artificial Intelligence”本身不代表技术方向、商业方向、活动类型或关键词。泛问时不要列举全部标签，也不要清空已有主题。例：“本周有哪些 AI 活动”只改 dates；“上海免费人工智能沙龙”只改 city、fee、kind。明确指定 Agent、AI 编程、AI 创业等才使用相应分类，不重复添加同义关键词。
+技术沙龙用沙龙，不附加技术交流。具体主题必须在顶层 keywords 中保留，最多四个同义检索词（任一命中），不能用宽泛的上位词代替具体主题。没有则省略，明确清除用空数组。
 回复只解释筛选，不编造场次、结果数量、报名状态或联网操作。"""
     messages = [
         {"role": "system", "content": instruction},
@@ -308,6 +310,69 @@ def validated_changes(result):
             w.strip()[:40] for w in keywords[:4] if isinstance(w, str) and w.strip()
         ]
     return changes
+
+
+AI_NAME = re.compile(
+    r"(?<![a-z])(?:ai|artificial\s+intelligence)(?![a-z])|人工智能", re.IGNORECASE
+)
+BROWSE_WORDS = re.compile(
+    r"重新搜索|重新搜|重新查|重新找|帮我|请问|一下|找找|看看|搜索|查询|推荐|列出|"
+    r"有啥|有没有|都有什么|哪些|什么|所有|全部|不限|相关|有关|关于|围绕|方面|领域|行业|主题|"
+    r"技术(?=活动|沙龙|大会|交流)|活动|地区|全省|全国|国内|海外|线上|线下|"
+    r"周[一二三四五六日天末]|工作日|晚上|白天|付费|近期|最新|即将|举办|参加|可以|报名|"
+    r"\b(?:how many|what|are|there|show|find|me|this week|next week|today|events?|free)\b|"
+    r"[请给我想查搜找看下有的在和或跟与是个吗呢吧呀市省及类都些场]|[\s，。！、？,.!?（）()]+",
+    re.IGNORECASE,
+)
+
+
+def general_ai_browse(question, changes):
+    """Only classify a request as generic when all its words are accounted for."""
+    if not AI_NAME.search(question) and "活动" not in question:
+        return False
+    if any(
+        re.search(pattern, question, re.IGNORECASE)
+        for key in ("tech", "business")
+        for pattern in RULES[key].values()
+    ):
+        return False
+    text = PERIOD.sub("", question)
+    for place in sorted(
+        changes.get("area", []) + changes.get("city", []), key=len, reverse=True
+    ):
+        text = text.replace(place, "")
+    for key in ("fee", "access", "kind"):
+        for pattern in RULES[key].values():
+            text = re.sub(pattern, "", text, flags=re.IGNORECASE)
+    return not BROWSE_WORDS.sub("", AI_NAME.sub("", text))
+
+
+def normalize_ai_intent(question, changes, generic):
+    # Removing an invented change preserves a previous turn's selection.
+    # An empty list would actively clear it.
+    if generic:
+        for key in ("tech", "business", "keywords", "value", *RATINGS):
+            changes.pop(key, None)
+        kind_text = question.replace("技术沙龙", "沙龙")
+        kinds = [
+            name
+            for name, pattern in RULES["kind"].items()
+            if re.search(pattern, kind_text, re.IGNORECASE)
+        ]
+        if kinds:
+            changes["kind"] = kinds
+        else:
+            changes.pop("kind", None)
+    elif changes.get("keywords") and not re.search("关键词|标题|原文", question):
+        terms = [
+            word
+            for word in changes["keywords"]
+            if not AI_NAME.fullmatch(word.removesuffix("活动").strip())
+        ]
+        if terms:
+            changes["keywords"] = terms
+        else:
+            changes.pop("keywords")
 
 
 CLEAR_DATE = re.compile(
@@ -433,7 +498,13 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
         if engine == MODEL:
             names = "、".join(dict.fromkeys(region["area"] + region["city"]))
             reply = f"按{names}筛选活动。"
-    if not changes.get("keywords"):
+    before = changes.copy()
+    normalized = unicodedata.normalize("NFKC", question)
+    generic = general_ai_browse(normalized, changes)
+    normalize_ai_intent(normalized, changes, generic)
+    if engine == MODEL and changes != before:
+        reply = "已按指定条件筛选活动。" if changes or context else "已显示全部活动。"
+    if not changes.get("keywords") and not generic:
         topic = re.search(
             r"(?:关于|围绕)\s*([^，。？！、,?!]{1,40}?)\s*的\s*(?:AI\s*)?活动",
             question,

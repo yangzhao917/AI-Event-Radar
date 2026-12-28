@@ -140,7 +140,7 @@ class ChatSearchTests(unittest.TestCase):
             ("甘肃的商业合作活动", ["甘肃"]),
         ]:
             with self.subTest(text=text):
-                plan = plan_search(text, "", date.today(), planner)
+                plan = plan_search(text + "，只看免费智能体主题", "", date.today(), planner)
                 self.assertEqual(
                     plan["changes"],
                     dict(area=areas, city=[], fee=["免费"], keywords=["智能体"]),
@@ -179,6 +179,92 @@ class ChatSearchTests(unittest.TestCase):
             plan = plan_search(question, "免费，湖北，本月", date.today(), planner)
             self.assertFalse(plan["reset"])
             self.assertEqual(plan["changes"], dict(area=provinces, city=[]))
+
+    def test_generic_ai_does_not_imply_any_topic(self):
+        planner = Mock(
+            return_value=dict(
+                changes=dict(
+                    tech=[
+                        "大模型",
+                        "Agent",
+                        "AI 编程",
+                        "多模态",
+                        "具身智能",
+                        "AI Infra",
+                    ],
+                    kind=["技术交流"],
+                    business=["AI 创业"],
+                    depth=["高"],
+                ),
+                keywords=["AI", "人工智能", "智能体"],
+                reply="只看大模型",
+            )
+        )
+        for phrase in (
+            "AI",
+            "ai",
+            "ＡＩ",
+            "人工智能相关",
+            "Artificial Intelligence",
+            "",
+        ):
+            with self.subTest(phrase=phrase):
+                plan = plan_search(
+                    f"帮我查一下本周有哪些 {phrase} 活动？",
+                    "技术方向 · Agent",
+                    date(2026, 12, 29),
+                    planner,
+                )
+                self.assertEqual(
+                    plan["changes"], dict(dates=["2026-12-29", "2027-01-03"])
+                )
+                self.assertFalse(plan["reset"])
+                self.assertNotIn("大模型", plan["reply"])
+        for phrase in ("关于人工智能的活动", "有哪些 AI 活动", "AI 相关的活动"):
+            self.assertEqual(
+                plan_search(phrase, "", date.today(), planner)["changes"], {}
+            )
+
+    def test_generic_ai_keeps_specific_filters(self):
+        planner = Mock(
+            return_value=dict(
+                changes=dict(
+                    fee=["免费"], city=["武汉"], tech=["Agent"], keywords=["AI 活动"]
+                ),
+                reply="武汉",
+            )
+        )
+        result = plan_search("湖北武汉免费的 AI 技术沙龙", "", date.today(), planner)
+        self.assertEqual(
+            result["changes"],
+            dict(area=["湖北"], city=["武汉"], fee=["免费"], kind=["沙龙"]),
+        )
+        with self.assertLogs("scripts.conversation"):
+            plan = plan_search(
+                "人工智能活动", "", date.today(), Mock(side_effect=TimeoutError())
+            )
+        self.assertEqual(plan["changes"], {})
+
+    def test_specific_ai_topics_and_explicit_keywords(self):
+        for name, changes in [
+            ("AI 编程", dict(tech=["AI 编程"])),
+            ("AI Infra", dict(tech=["AI Infra"])),
+            ("AI 创业", dict(business=["AI 创业"])),
+            ("Agent", dict(tech=["Agent"])),
+            ("AI 医疗", dict(keywords=["AI 医疗"])),
+            ("人工智能安全", dict(keywords=["人工智能安全"])),
+            ("AIGC", dict(keywords=["AIGC"])),
+            ("标题包含 AI", dict(keywords=["AI"])),
+        ]:
+            with self.subTest(name=name):
+                planner = Mock(return_value=dict(changes=changes, reply=name))
+                result = plan_search(f"查{name}的活动", "", date.today(), planner)
+                self.assertEqual(result["changes"], changes)
+        planner = Mock(return_value=dict(changes={}, keywords=["AI"], reply=""))
+        plan = plan_search("关于机器人灵巧手的 AI 活动", "", date.today(), planner)
+        self.assertEqual(plan["changes"], dict(keywords=["机器人灵巧手"]))
+        plan = plan_search("不限主题的 AI 活动", "灵巧手", date.today(), planner)
+        self.assertEqual(plan["changes"], dict(keywords=[]))
 
     def test_topic_survives_nested_or_missing_keywords(self):
         for keywords, expected in [
