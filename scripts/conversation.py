@@ -1,9 +1,11 @@
 """Cloud search planning and explicit conversational constraints."""
 
 import json
+import logging
 import os
 import re
 from datetime import date, timedelta
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
 from .discover import NoRedirect
@@ -108,6 +110,33 @@ MODEL = "deepseek-v4.1-flash-1017"
 ENDPOINT = "https://api.atomclub.cn/v1/chat/completions"
 
 
+LOG = logging.getLogger(__name__)
+# DeepSeek enforces the shared context limit using the actual prompt token count.
+MAX_OUTPUT_TOKENS = 393_216
+
+
+class InputTooLong(ValueError):
+    pass
+
+
+class TruncatedPlan(ValueError):
+    pass
+
+
+def decode_plan(payload):
+    choice = payload["choices"][0]
+    if choice.get("finish_reason") == "length":
+        raise TruncatedPlan()
+    content = choice["message"]["content"]
+    result = json.loads(content[content.index("{") : content.rindex("}") + 1])
+    if not isinstance(result["changes"], dict) or not isinstance(result["reply"], str):
+        raise ValueError("invalid search plan")
+    if "keywords" in result and not isinstance(result["keywords"], list):
+        raise ValueError("invalid keywords")
+    validated_changes(result)
+    return result
+
+
 def cloud_plan(question, context, today, storage=None):
     schema = dict(
         city=PLACES,
@@ -115,7 +144,9 @@ def cloud_plan(question, context, today, storage=None):
         **OPTIONS,
     )
     instruction = f"""你是全球活动检索器，中国优先，包含港澳台，今天为上海时间{today}。只输出一个 JSON 对象，不输出代码块。
-格式 {{"changes":{{}},"keywords":[],"reply":"一句简短中文说明检索意图"}}。
+格式 {{"changes":{{}},"reply":"一句简短中文说明检索意图"}}。
+仅参考当前有效条件。补充或修改条件时保留未涉及组。明确重新搜索或发起独立新查询时在顶层加 "reset":true，并完整给出新条件。换城市、加条件、取消单个条件都不是重新搜索。
+日期范围与星期分开，周末仅用 day，除非指定哪一周。不限日期时清除 dates。
 changes 只包含本轮要更新的筛选组，同组多选为或，不同组为且。只用以下键和枚举数组 {json.dumps(schema, ensure_ascii=False)}。
 可另用 dates 指定开场日期闭区间 [YYYY-MM-DD,YYYY-MM-DD]，exclude 布尔值排除营销推广。
 条件取消用空数组，取消日期用 ["",""]。未提及的组不写。城市变更只改城市。只有明确要求人工评级时使用评级。
@@ -126,69 +157,156 @@ changes 只包含本轮要更新的筛选组，同组多选为或，不同组为
         {
             "role": "user",
             "content": json.dumps(
-                {"上轮搜索": context, "当前请求": question}, ensure_ascii=False
+                {"当前有效条件": context, "当前请求": question}, ensure_ascii=False
             ),
         },
     ]
     payload = dict(
-        model=MODEL, messages=messages, max_tokens=650, temperature=0.1, stream=False
+        model=MODEL,
+        messages=messages,
+        max_tokens=MAX_OUTPUT_TOKENS,
+        thinking={"type": "disabled"},
+        temperature=0.1,
+        stream=False,
     )
     headers = {
         "Authorization": "Bearer " + os.environ["ATOMENGINE_API_KEY"],
         "Content-Type": "application/json",
     }
-    req = Request(ENDPOINT, data=json.dumps(payload).encode(), headers=headers)
+    req = Request(
+        ENDPOINT, data=json.dumps(payload, ensure_ascii=False).encode(), headers=headers
+    )
     from .analytics import meter
 
     with meter(storage, "chat") as usage:
-        with build_opener(NoRedirect()).open(req, timeout=30) as response:
-            payload = json.load(response)
+        try:
+            timeout = 60 if len(req.data) > 65536 else 18
+            with build_opener(NoRedirect()).open(req, timeout=timeout) as response:
+                payload = json.load(response)
+        except HTTPError as exc:
+            if exc.code == 413 or (
+                exc.code == 400
+                and re.search(
+                    r"context.length|maximum context|input.{0,40}(?:too long|exceed)|上下文长度",
+                    exc.read(4096).decode(errors="replace"),
+                    re.I,
+                )
+            ):
+                raise InputTooLong() from None
+            raise
         if isinstance(payload.get("usage"), dict):
             usage.update(payload["usage"])
-        content = payload["choices"][0]["message"]["content"]
-        return json.loads(content[content.index("{") : content.rindex("}") + 1])
+        return decode_plan(payload)
 
 
-def plan_search(question, context, today, planner=cloud_plan, storage=None):
+def failure_reason(exc):
+    if isinstance(exc, TruncatedPlan):
+        return "模型输出被截断"
+    if isinstance(exc, HTTPError):
+        return f"模型接口错误（HTTP {exc.code}）"
+    if isinstance(exc, URLError):
+        exc = exc.reason
+    if isinstance(exc, TimeoutError):
+        return "模型响应超时"
+    if isinstance(exc, OSError):
+        return "模型连接失败"
+    if isinstance(exc, KeyError) and exc.args == ("ATOMENGINE_API_KEY",):
+        return "模型配置缺失"
+    return "模型返回格式异常"
+
+
+def validated_changes(result):
     allowed = dict(
         city=PLACES,
         area=["中国（含港澳台）", "海外", "线上", "港澳台", "台湾", "香港", "澳门"],
         **OPTIONS,
     )
-    try:
-        result = (
-            planner(question, context, today, storage)
-            if planner is cloud_plan
-            else planner(question, context, today)
-        )
-        changes = {}
-        for key, values in result["changes"].items():
-            if (
-                key in allowed
-                and isinstance(values, list)
-                and all(v in allowed[key] for v in values)
-            ):
-                changes[key] = values
-            elif key == "exclude" and isinstance(values, bool):
-                changes[key] = values
-            elif key == "dates" and isinstance(values, list) and len(values) == 2:
-                changes[key] = [
-                    date.fromisoformat(v).isoformat() if v else "" for v in values
-                ]
-        if "keywords" in result and isinstance(result["keywords"], list):
-            changes["keywords"] = [
-                w.strip()[:40]
-                for w in result["keywords"][:4]
-                if isinstance(w, str) and w.strip()
+    changes = {}
+    for key, values in result["changes"].items():
+        if (
+            key in allowed
+            and isinstance(values, list)
+            and all(v in allowed[key] for v in values)
+        ):
+            changes[key] = values
+        elif key == "exclude" and isinstance(values, bool):
+            changes[key] = values
+        elif key == "dates" and isinstance(values, list) and len(values) == 2:
+            changes[key] = [
+                date.fromisoformat(v).isoformat() if v else "" for v in values
             ]
-        geography(question, changes)
-        return dict(changes=changes, reply=str(result["reply"])[:160], engine=MODEL)
-    except (OSError, KeyError, IndexError, ValueError, TypeError, AttributeError):
-        changes = interpret(question, today)
-        if not changes:
-            changes["keywords"] = [question]
-        return dict(
-            changes=changes,
-            reply="云端模型不可用，已用本地规则匹配，请核对筛选条件。",
-            engine="本地规则",
-        )
+    if "keywords" in result and isinstance(result["keywords"], list):
+        changes["keywords"] = [
+            w.strip()[:40]
+            for w in result["keywords"][:4]
+            if isinstance(w, str) and w.strip()
+        ]
+    return changes
+
+
+def plan_search(question, context, today, planner=cloud_plan, storage=None):
+    restart = bool(
+        re.search(r"^(?:请)?(?:重新搜|重新查|重新找|重置|清空条件|从头搜)", question)
+    )
+    if restart:
+        context = ""
+    for attempt in (1, 2):
+        try:
+            result = (
+                planner(question, context, today, storage)
+                if planner is cloud_plan
+                else planner(question, context, today)
+            )
+            changes = validated_changes(result)
+            reply = str(result["reply"])
+            engine = MODEL
+            restart = restart or result.get("reset") is True
+            break
+        except InputTooLong:
+            LOG.warning("搜索输入超出上下文窗口")
+            raise
+        except (
+            OSError,
+            KeyError,
+            IndexError,
+            ValueError,
+            TypeError,
+            AttributeError,
+        ) as exc:
+            reason = failure_reason(exc)
+            missing_key = isinstance(exc, KeyError) and exc.args == (
+                "ATOMENGINE_API_KEY",
+            )
+            retry = attempt == 1 and not isinstance(exc, OSError) and not missing_key
+            LOG.warning(
+                "搜索解析失败 attempt=%d retry=%s reason=%s type=%s",
+                attempt,
+                retry,
+                reason,
+                type(exc).__name__,
+            )
+            if retry:
+                continue
+            changes = interpret(question, today)
+            if not changes and not restart and len(question) <= 500:
+                changes["keywords"] = [question]
+            if not changes and len(question) > 500:
+                return dict(error=reason + "，本地规则无法提取条件，请稍后再试。")
+            reply = reason + "，已用本地规则匹配，请核对筛选条件。"
+            engine = "本地规则"
+            break
+
+    geography(question, changes)
+    if re.search("不限日期|日期不限|取消日期|不限于本周|所有周末|每个周末", question):
+        changes["dates"] = ["", ""]
+    if re.search("不限时间|时间不限|取消时间限制", question):
+        changes.update(dates=["", ""], day=[], period=[])
+    if (
+        re.search("不限日期|日期不限|不限时间|时间不限|所有周末|每个周末", question)
+        and "周末" in question
+        and not re.search("不要周末|不限周末|取消周末|排除周末", question)
+    ):
+        changes["day"] = ["周末"]
+    if re.search("不限关键词|清空关键词|取消关键词|不限主题|主题不限", question):
+        changes["keywords"] = []
+    return dict(changes=changes, reply=reply, engine=engine, reset=restart)

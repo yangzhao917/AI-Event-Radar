@@ -1,5 +1,8 @@
 """Filter public event rows and return only the requested result window."""
 
+from collections import Counter
+from itertools import islice
+
 from .search import LABELS
 
 
@@ -33,22 +36,23 @@ def query(rows, params):
     choices = {k: set(v) for k, v in filters.items() if v}
     words = keyword.lower().split()
     topics = [s.lower() for s in topics]
-    found = []
-    for row in rows:
+
+    def misses(row):
         tags = row["tags"]
         if period != "全部" and (period == "未结束") == row["ended"]:
-            continue
+            yield "活动状态"
         if params.get("exclude") and (
             "商业推广" in tags["value"] or "高" in tags["promotion"]
         ):
-            continue
+            yield "排除推广"
         day = row.get("date")
         if (dates[0] and (not day or day < dates[0])) or (
             dates[1] and (not day or day > dates[1])
         ):
-            continue
-        if any(v.isdisjoint(tags.get(k, [])) for k, v in choices.items()):
-            continue
+            yield "日期范围"
+        for key, selected in choices.items():
+            if selected.isdisjoint(tags.get(key, [])):
+                yield LABELS[key]
         if words or topics:
             text = " ".join(
                 filter(
@@ -62,15 +66,30 @@ def query(rows, params):
                     ],
                 )
             ).lower()
-            if not all(w in text for w in words) or (
-                topics and not any(w in text for w in topics)
-            ):
-                continue
-        found.append(row)
+            if not all(w in text for w in words):
+                yield "搜索框关键词"
+            if topics and not any(w in text for w in topics):
+                yield "对话主题"
+
+    found = []
+    alternatives = Counter()
+    for row in rows:
+        # Only a single failed condition can be relaxed independently.
+        failed = list(islice(misses(row), 1 if found else 2))
+        if not failed:
+            found.append(row)
+        elif len(failed) == 1 and not found:
+            alternatives[failed[0]] += 1
     if sort == "date":
         found.sort(key=lambda r: (r.get("date") or "9999", r.get("time") or ""))
     elif sort == "new":
         found.sort(key=lambda r: r.get("change") != "新增")
     elif sort:
         found.sort(key=lambda r: sort not in r["tags"]["value"])
-    return dict(items=found[:limit], total=len(found))
+    result = dict(items=found[:limit], total=len(found))
+    if not found:
+        result["alternatives"] = [
+            dict(label=label, count=count)
+            for label, count in alternatives.most_common(3)
+        ]
+    return result

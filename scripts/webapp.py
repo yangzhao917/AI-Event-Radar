@@ -15,7 +15,7 @@ from flask import Flask, abort, jsonify, request, send_from_directory
 
 from . import admin_auth, analytics
 from .catalog import catalog, record
-from .conversation import MODEL, plan_search
+from .conversation import MODEL, InputTooLong, plan_search
 from .dedup import consolidate, decisions, review_pending, review_table
 from .discover import SITES, scan
 from .events import TZ
@@ -237,6 +237,14 @@ def create_app(folder=None, seed=None, scheduler=True):
     if seed and not radar.state()["history"]:
         radar.save(json.loads(seed.read_text(encoding="utf8")), "导入")
 
+    # Keep large anonymous prompts from occupying all worker threads and memory.
+    long_prompt = threading.BoundedSemaphore(1)
+
+    @app.teardown_request
+    def release_prompt_slot(error):
+        if request.environ.pop("radar.long_prompt", False):
+            long_prompt.release()
+
     @app.before_request
     def guard():
         origin = os.getenv("RADAR_ORIGIN")
@@ -250,6 +258,15 @@ def create_app(folder=None, seed=None, scheduler=True):
                 origin or request.host_url.rstrip("/"),
             ):
                 abort(403)
+            if request.endpoint == "chat":
+                request.max_content_length = 8 * 1024 * 1024
+                if (
+                    request.content_length is None
+                    or request.content_length > 256 * 1024
+                ):
+                    if not long_prompt.acquire(blocking=False):
+                        return jsonify(error="正在处理另一条长文本，请稍后再试。"), 429
+                    request.environ["radar.long_prompt"] = True
             if not isinstance(request.json, dict):
                 abort(400)
 
@@ -421,7 +438,7 @@ def create_app(folder=None, seed=None, scheduler=True):
         context = data.get("context", "")
         if (
             not isinstance(question, str)
-            or not 0 < len(question.strip()) <= 300
+            or not question.strip()
             or not isinstance(context, str)
         ):
             abort(400)
@@ -439,9 +456,11 @@ def create_app(folder=None, seed=None, scheduler=True):
                 return jsonify(
                     error="今日 AI 搜索额度已用完，仍可用关键词和筛选条件"
                 ), 429
-        return jsonify(
-            plan_search(question.strip(), context[-600:], today, storage=radar)
-        )
+        try:
+            result = plan_search(question.strip(), context, today, storage=radar)
+        except InputTooLong:
+            return jsonify(error="已超出模型上下文长度，请缩短输入后重试。"), 413
+        return jsonify(result), 503 if "error" in result else 200
 
     if scheduler:
         threading.Thread(target=radar.tick, daemon=True).start()

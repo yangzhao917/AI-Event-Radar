@@ -111,7 +111,7 @@ async function api(path, body, signal) {
   if (!res.ok)
     throw Error(
       value.error ||
-        { 403: "无权修改全站设置", 429: "操作频繁，请稍后再试" }[res.status] ||
+        { 403: "无权修改全站设置", 413: "输入过长，请缩短后重试", 429: "操作频繁，请稍后再试" }[res.status] ||
         "请求失败，请稍后重试",
     );
   return value;
@@ -123,7 +123,7 @@ const guard = (fn) => async (event) => {
     if (e.name !== "AbortError") notify(e.message);
   }
 };
-function reset() {
+function clearConditions() {
   cancelKeywordSearch();
   filters = {};
   periodView = "全部";
@@ -132,6 +132,9 @@ function reset() {
   topics = [];
   exclude = false;
   keyword.value = sort.value = "";
+}
+function reset() {
+  clearConditions();
   thread.replaceChildren();
   thread.hidden = true;
   chatVersion++;
@@ -563,7 +566,7 @@ async function render(initial = false, mode = null) {
   if (!state || tab === "history" || tab === "health") return;
   stopSearch();
   const remote = tab === "discover" && !snapshot;
-  let rows, total;
+  let rows, total, alternatives;
   if (remote) {
     let page = state;
     if (
@@ -606,6 +609,7 @@ async function render(initial = false, mode = null) {
     }
     rows = page.items;
     total = page.total;
+    alternatives = page.alternatives;
     if (mode === "keyword" && keyword.value.trim()) {
       pendingSearch = () => recordSearch(total, mode);
       searchDelay = setTimeout(finishKeywordSearch, 740);
@@ -625,16 +629,22 @@ async function render(initial = false, mode = null) {
   $("#rows").replaceChildren(
     ...rows.slice(0, pageSize).map((row) => eventCard(row, saved)),
   );
-  if (!rows.length)
+  if (!rows.length) {
+    const hint = alternatives?.length
+      ? alternatives
+          .map(({ label, count }) => `取消「${label}」可看 ${count} 场`)
+          .join("，或") + "。"
+      : "试试同时放宽多个条件或重置筛选。";
     $("#rows").append(
       node(
         "p",
         tab === "saved" && !saved.size
           ? "点击活动右侧的书签即可收藏，收藏仅保存在当前浏览器。"
-          : "没有匹配的活动，试试放宽条件或重置筛选。",
+          : "没有匹配的活动。" + hint,
         "empty",
       ),
     );
+  }
   $("#more").hidden = total <= pageSize;
   const selected = conditionList();
   $("#chosen").textContent = selected.join("　＋　");
@@ -1159,21 +1169,26 @@ $("#chat").onsubmit = guard(async (e) => {
     return;
   }
   const version = ++chatVersion;
-  const context =
-    thread.textContent.slice(-250) + " 当前条件 " + conditionList().join("，");
+  const active = conditionList();
+  if (keyword.value.trim()) active.push("搜索框关键词 · " + keyword.value.trim());
+  const context = active.join("，");
   const answer = node("p", "正在理解你的搜索条件…");
   thread.hidden = false;
-  thread.append(node("p", question), answer);
+  const preview = question.length > 600 ? question.slice(0, 600) + "…" : question;
+  thread.append(node("p", preview), answer);
   thread.scrollTop = thread.scrollHeight;
   input.value = "";
   button.disabled = true;
   try {
     const data = await api("chat", { question, context });
     if (version !== chatVersion) return;
+    if (data.reset) clearConditions();
     for (const [k, v] of Object.entries(data.changes)) {
       if (k === "dates") dates = v;
-      else if (k === "keywords") topics = v;
-      else if (k === "exclude") exclude = v;
+      else if (k === "keywords") {
+        topics = v;
+        keyword.value = "";
+      } else if (k === "exclude") exclude = v;
       else filters[k] = v;
     }
     if (data.changes.city && !data.changes.area) filters.area = [];
@@ -1186,10 +1201,12 @@ $("#chat").onsubmit = guard(async (e) => {
     answer.textContent =
       data.reply +
       "　匹配 " +
-      $("output").textContent +
-      " 条。可继续补充条件或点重置。 · " +
+      count +
+      (count ? " 条。可继续补充条件或点重置。" : " 条。" + $("#rows .empty").textContent) +
+      " · " +
       data.engine;
   } catch (error) {
+    if (version === chatVersion && !input.value) input.value = question;
     answer.textContent = error.message;
   } finally {
     button.disabled = false;
