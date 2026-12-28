@@ -58,6 +58,14 @@ def run(browser):
             return req.fulfill(json=query(rows, calls[-1]))
         if path == "/api/chat":
             chats.append(req.request.post_data_json)
+            if chats[-1]["question"] in ("武汉", "南京"):
+                return req.fulfill(
+                    json=dict(
+                        changes=dict(city=[chats[-1]["question"]]),
+                        reset=False,
+                        reply="筛选城市",
+                    )
+                )
             return req.fulfill(
                 json=dict(
                     changes=dict(
@@ -111,9 +119,18 @@ def run(browser):
         assert other.evaluate("document.documentElement.scrollWidth <= innerWidth")
         other.close()
 
-    page.reload()
+    with page.expect_response("**/api/events"):
+        page.reload()
+    expect(page.locator("output")).to_have_text("1")
     active(page, "本周")
     assert calls[-1] == expected
+    for city, areas in [("武汉", ["湖北"]), ("南京", [])]:
+        with page.expect_response("**/api/events"):
+            page.locator("#chat input").fill(city)
+            page.locator("#chat button").click()
+        expect(page.locator("#chat button")).to_be_enabled()
+        assert calls[-1]["filters"]["area"] == areas, (city, calls[-1])
+        assert calls[-1]["filters"]["fee"] == ["免费"]
     page.locator("#reset").click()
     expect(page.locator("output")).to_have_text("2")
     assert page.url == BASE

@@ -169,6 +169,26 @@ class ChatSearchTests(unittest.TestCase):
             self.assertFalse(plan["reset"])
             self.assertEqual(plan["changes"], dict(area=provinces, city=[]))
 
+    def test_topic_survives_nested_or_missing_keywords(self):
+        for keywords, expected in [
+            (["灵巧手", "dexterous hand"], ["灵巧手", "dexterous hand"]),
+            ([], ["机器人灵巧手"]),
+        ]:
+            planner = Mock(
+                return_value=dict(
+                    changes=dict(city=["广州"], keywords=keywords), reply="广东下周"
+                )
+            )
+            result = plan_search(
+                "请查广东下周关于机器人灵巧手的 AI 活动。",
+                "",
+                date(2026, 12, 29),
+                planner,
+            )
+            self.assertEqual(result["changes"]["keywords"], expected)
+            self.assertEqual(result["changes"]["area"], ["广东"])
+            self.assertEqual(result["changes"]["dates"], ["2027-01-04", "2027-01-10"])
+
     def test_single_relaxation_counts(self):
         rows = [
             dict(tags=dict(city=[city]), date=day, text="活动")

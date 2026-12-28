@@ -487,7 +487,7 @@ function restoreSearch() {
   sort.value = [...sort.options].some((o) => o.value === order) ? order : "date";
   keyword.value = (text.get("q") || "").slice(0, 500);
   topics = [...new Set(text.getAll("topic").filter(Boolean))].slice(0, 4)
-    .map((topic) => [...topic].slice(0, 40).join(""));
+    .map((topic) => [...topic].slice(0, 500).join(""));
 }
 
 let copyTimer;
@@ -1362,7 +1362,14 @@ $("#chat").onsubmit = guard(async (e) => {
       } else if (k === "exclude") exclude = v;
       else filters[k] = v;
     }
-    if (data.changes.city && !data.changes.area) filters.area = [];
+    // A city refinement should keep its parent area, but switching provinces
+    // must not leave a contradictory area in the shared search.
+    if (data.changes.city?.length && filters.area?.length && !data.changes.area) {
+      const pairs = locationPairs(tab === "saved" || snapshot ? source() : null);
+      const compatible = linkedOptions("city", pairs);
+      if (compatible && !filters.city.every((city) => compatible.has(city)))
+        filters.area = [];
+    }
     const count = await updateFilters(false, "ai");
     if (version !== chatVersion) return;
     if (count == null) {

@@ -217,7 +217,7 @@ def cloud_plan(question, context, today, storage=None):
 changes 只包含本轮要更新的筛选组，同组多选为或，不同组为且。只用以下键和枚举数组 {json.dumps(schema, ensure_ascii=False)}。
 可另用 dates 指定开场日期闭区间 [YYYY-MM-DD,YYYY-MM-DD]，exclude 布尔值排除营销推广。
 条件取消用空数组，取消日期用 ["",""]。未提及的组不写。城市变更只改城市。只有明确要求人工评级时使用评级。
-单纯提到AI不添加标签。技术沙龙用沙龙，不附加技术交流。除标签以外的具体主题用最多四个同义检索词 keywords（任一命中），没有则省略，明确清除用空数组。
+单纯提到AI不添加标签。技术沙龙用沙龙，不附加技术交流。具体主题必须在顶层 keywords 中保留，最多四个同义检索词（任一命中），不能用宽泛的上位词代替具体主题。没有则省略，明确清除用空数组。
 回复只解释筛选，不编造场次、结果数量、报名状态或联网操作。"""
     messages = [
         {"role": "system", "content": instruction},
@@ -302,11 +302,10 @@ def validated_changes(result):
             changes[key] = [
                 date.fromisoformat(v).isoformat() if v else "" for v in values
             ]
-    if "keywords" in result and isinstance(result["keywords"], list):
+    keywords = result.get("keywords", result["changes"].get("keywords"))
+    if isinstance(keywords, list):
         changes["keywords"] = [
-            w.strip()[:40]
-            for w in result["keywords"][:4]
-            if isinstance(w, str) and w.strip()
+            w.strip()[:40] for w in keywords[:4] if isinstance(w, str) and w.strip()
         ]
     return changes
 
@@ -425,6 +424,21 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
         if engine == MODEL:
             names = "、".join(region["area"] or region["city"])
             reply = f"按{names}筛选活动。"
+    if not changes.get("keywords"):
+        topic = re.search(
+            r"(?:关于|围绕)\s*([^，。？！、,?!]{1,40}?)\s*的\s*(?:AI\s*)?活动",
+            question,
+            re.IGNORECASE,
+        )
+        if topic:
+            term = topic[1].strip(" 「」“”")
+            if (
+                term
+                and term.lower() != "ai"
+                and not province_of(term)
+                and not any(term in changes.get(key, []) for key in OPTIONS)
+            ):
+                changes["keywords"] = [term]
     span = date_range(question, today)
     if span:
         dates = [d.isoformat() for d in span]
