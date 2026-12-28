@@ -96,7 +96,7 @@ def regional_filter(question):
     if not re.search("全省|全区|不只|不限于|不限城市", question):
         selected = [named_cities(question, province) for province in provinces]
         if all(selected):
-            return dict(area=[], city=[city for group in selected for city in group])
+            return dict(area=provinces, city=[city for group in selected for city in group])
     return dict(area=provinces, city=[])
 
 
@@ -212,7 +212,7 @@ def cloud_plan(question, context, today, storage=None):
     instruction = f"""你是全球活动检索器，中国优先，包含港澳台，今天为上海时间{today}。只输出一个 JSON 对象，不输出代码块。
 格式 {{"changes":{{}},"reply":"一句简短中文说明检索意图"}}。
 仅参考当前有效条件。补充或修改条件时保留未涉及组。明确重新搜索或发起独立新查询时在顶层加 "reset":true，并完整给出新条件。换城市、加条件、取消单个条件都不是重新搜索。
-省份和自治区用 area，清空 city，不得只选省会或代表城市。多个省份放在同一数组。地名不作关键词。明确指定城市时用 city。
+省份和自治区用 area，清空 city，不得只选省会或代表城市。多个省份放在同一数组。地名不作关键词。明确指定城市时用 city，同时指定省份和城市时保留两者。
 近、最近、过去加数量表示向过去回溯，未来、接下来加数量表示从今天向未来查询，均含今天。一个月按30天，上个月、下个月按完整自然月。本周和本月从今天开始。日期范围与星期分开，周末仅用 day，除非指定哪一周。不限日期时清除 dates。
 changes 只包含本轮要更新的筛选组，同组多选为或，不同组为且。只用以下键和枚举数组 {json.dumps(schema, ensure_ascii=False)}。
 可另用 dates 指定开场日期闭区间 [YYYY-MM-DD,YYYY-MM-DD]，exclude 布尔值排除营销推广。
@@ -331,6 +331,15 @@ def date_only_request(question, today):
 
 
 def plan_search(question, context, today, planner=cloud_plan, storage=None):
+    if re.fullmatch(
+        r"(?:请)?(?:帮我)?(?:只)?(?:把|将)?(?:取消城市(?:筛选|限制|条件)?|不限城市|城市不限|城市(?:限制|筛选|条件)?(?:取消|去掉|清空))"
+        r"(?:吧)?(?:[，,]?(?:其他|其它|其余)(?:筛选)?(?:条件)?(?:保持)?不变)?[。！!]?",
+        re.sub(r"\s+", "", question),
+    ):
+        return dict(
+            changes=dict(city=[]), reply="已取消城市限制，其他筛选条件不变。",
+            engine="本地规则", reset=False,
+        )
     date_change = date_only_request(question, today)
     if date_change:
         dates, reply = date_change
@@ -354,7 +363,7 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
         location != question or (city not in PLACES and city not in AMBIGUOUS_CITIES)
     ):
         return dict(
-            changes=dict(area=[], city=[city]),
+            changes=dict(city=[city]),
             reply=f"已切换到{city}，其他筛选条件不变。",
             engine="本地规则",
             reset=False,
@@ -422,7 +431,7 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
             if not changes["keywords"]:
                 del changes["keywords"]
         if engine == MODEL:
-            names = "、".join(region["area"] or region["city"])
+            names = "、".join(dict.fromkeys(region["area"] + region["city"]))
             reply = f"按{names}筛选活动。"
     if not changes.get("keywords"):
         topic = re.search(

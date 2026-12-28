@@ -357,7 +357,8 @@ function filterPanel(facets) {
       toggle.onclick = () => {
         if (name === "city") expandedCities = !expanded;
         else expandedAreas = !expanded;
-        updateFilters();
+        syncSearchUrl();
+        filterPanel(facets);
       };
       buttons.append(toggle);
     }
@@ -447,10 +448,23 @@ function syncSearchUrl() {
     location.pathname +
     (params.size ? "?" + params : "") +
     (fragment ? "#" + fragment : "");
-  if (url !== location.pathname + location.search + location.hash)
-    history.replaceState(null, "", url);
+  // Keep presentation local to this history entry, out of shared links.
+  const previous = history.state;
+  if (
+    url !== location.pathname + location.search + location.hash ||
+    previous?.pageSize !== pageSize ||
+    previous?.expandedAreas !== expandedAreas ||
+    previous?.expandedCities !== expandedCities
+  )
+    history.replaceState({ pageSize, expandedAreas, expandedCities }, "", url);
 }
 function restoreSearch() {
+  const view = history.state;
+  if (Number.isInteger(view?.pageSize) && view.pageSize >= 30 &&
+      view.pageSize <= 50000 && view.pageSize % 30 === 0)
+    pageSize = view.pageSize;
+  expandedAreas = view?.expandedAreas === true;
+  expandedCities = view?.expandedCities === true;
   const params = new URLSearchParams(location.search);
   const text = new URLSearchParams(location.hash.slice(1));
   const localRows = tab === "saved" || snapshot ? source() : [];
@@ -1304,11 +1318,11 @@ function cancelKeywordSearch() {
   pendingSearch = null;
 }
 keyword.oninput = () => {
+  pageSize = 30;
   syncSearchUrl();
   cancelKeywordSearch();
 
   stopSearch();
-  pageSize = 30;
   typingTimer = setTimeout(() => render(false, "keyword"), 160);
 };
 sort.onchange = () => {

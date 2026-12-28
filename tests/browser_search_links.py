@@ -169,6 +169,38 @@ def run(browser):
     assert calls[-1]["exclude"] and calls[-1]["period"] == "未结束"
     assert calls[-1]["dates"] == ["2026-12-01", ""]
     page.close()
+    # Expanded groups and pagination belong to a history entry, not a link.
+    for i in range(90):
+        tags = dict(rows[0]["tags"], area=[f"地区{i % 12}"], city=[f"城市{i % 15}"])
+        rows.append(dict(rows[0], tags=tags, url=f"https://example.org/{i}"))
+    page = open_page(BASE + "?fee=免费", 1280)
+    url = page.url
+    for count in (60, 90):
+        page.locator("#more").click()
+        expect(page.locator("#rows article")).to_have_count(count)
+    for group in ("地区", "城市"):
+        page.get_by_role("button", name="更多" + group).click()
+    expect(page.locator("#rows article")).to_have_count(90)
+    for _ in range(2):
+        page.reload()
+        expect(page.locator("#rows article")).to_have_count(90)
+        for group in ("地区", "城市"):
+            expect(page.get_by_role("button", name="收起" + group)).to_be_visible()
+    assert page.url == url
+    shared = open_page(url, 1280)
+    expect(shared.locator("#rows article")).to_have_count(30)
+    expect(shared.get_by_role("button", name="更多地区")).to_be_visible()
+    shared.close()
+    page.get_by_role("button", name="收起地区").click()
+    page.reload()
+    expect(page.get_by_role("button", name="更多地区")).to_be_visible()
+    expect(page.get_by_role("button", name="收起城市")).to_be_visible()
+    page.locator("#reset").click()
+    expect(page.locator("#rows article")).to_have_count(30)
+    page.reload()
+    expect(page.get_by_role("button", name="更多城市")).to_be_visible()
+    expect(page.locator("#rows article")).to_have_count(30)
+    page.close()
     assert not errors, errors
 
 

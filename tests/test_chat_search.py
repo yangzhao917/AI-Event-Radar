@@ -102,7 +102,7 @@ class ChatSearchTests(unittest.TestCase):
         self.assertEqual(plan["changes"]["area"], ["湖北"])
         self.assertEqual(plan["changes"]["dates"], ["2026-11-30", "2026-12-29"])
         self.assertEqual(city["changes"]["city"], ["宜昌"])
-        self.assertEqual(city["changes"]["area"], [])
+        self.assertEqual(city["changes"]["area"], ["湖北"])
 
     def test_all_province_scopes_and_old_labels(self):
         self.assertEqual(len(PROVINCE_CITIES), 34)
@@ -145,17 +145,28 @@ class ChatSearchTests(unittest.TestCase):
                     plan["changes"],
                     dict(area=areas, city=[], fee=["免费"], keywords=["智能体"]),
                 )
-        for text, cities in [
-            ("广东省深圳市的活动", ["深圳"]),
-            ("吉林市的活动", ["吉林"]),
-            ("四川成都和重庆", ["成都", "重庆"]),
-            ("浙江温州和宁波", ["宁波", "温州"]),
-            ("青海省海南藏族自治州的活动", ["海南州"]),
+        for text, cities, areas in [
+            ("广东省深圳市的活动", ["深圳"], ["广东"]),
+            ("吉林市的活动", ["吉林"], []),
+            ("四川成都和重庆", ["成都", "重庆"], ["四川", "重庆"]),
+            ("浙江温州和宁波", ["宁波", "温州"], ["浙江"]),
+            ("青海省海南藏族自治州的活动", ["海南州"], ["青海"]),
         ]:
             with self.subTest(text=text):
                 plan = plan_search(text, "", date.today(), planner)
                 self.assertEqual(plan["changes"]["city"], cities)
-                self.assertEqual(plan["changes"]["area"], [])
+                self.assertEqual(plan["changes"]["area"], areas)
+
+    def test_clear_city_preserves_explicit_province_and_fee(self):
+        planner = Mock(return_value=dict(changes=dict(city=["武汉"], fee=["免费"]), reply=""))
+        first = plan_search("找湖北武汉的免费活动", "", date.today(), planner)
+        filters = first["changes"]
+        self.assertEqual(filters, dict(area=["湖北"], city=["武汉"], fee=["免费"]))
+        for question in ("取消城市限制，其他不变。", "把城市取消吧", "不限城市"):
+            follow = plan_search(question, "湖北 武汉 免费", date.today(), planner)
+            self.assertFalse(follow["reset"])
+            self.assertEqual(follow["changes"], dict(city=[]))
+        planner.assert_called_once()
 
     def test_only_location_changes_on_region_switch(self):
         planner = Mock(side_effect=AssertionError("unnecessary cloud call"))
