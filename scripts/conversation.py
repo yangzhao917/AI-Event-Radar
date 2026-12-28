@@ -210,7 +210,7 @@ def cloud_plan(question, context, today, storage=None):
         area=AREA_OPTIONS,
         **OPTIONS,
     )
-    instruction = f"""你是全球活动检索器，中国优先，包含港澳台，今天为上海时间{today}。只输出一个 JSON 对象，不输出代码块。
+    instruction = f"""你是全球活动检索器。中国范围包含港澳台。仅在用户明确指定地理范围时设置 area 或 city，未指定时不要默认筛选中国。今天为上海时间{today}。只输出一个 JSON 对象，不输出代码块。
 格式 {{"changes":{{}},"reply":"一句简短中文说明检索意图"}}。
 仅参考当前有效条件。补充或修改条件时保留未涉及组。明确重新搜索或发起独立新查询时在顶层加 "reset":true，并完整给出新条件。换城市、加条件、取消单个条件都不是重新搜索。
 省份和自治区用 area，清空 city，不得只选省会或代表城市。多个省份放在同一数组。地名不作关键词。明确指定城市时用 city，同时指定省份和城市时保留两者。
@@ -315,13 +315,17 @@ def validated_changes(result):
 AI_NAME = re.compile(
     r"(?<![a-z])(?:ai|artificial\s+intelligence)(?![a-z])|人工智能", re.IGNORECASE
 )
-BROWSE_WORDS = re.compile(
+BROWSE_PHRASES = (
     r"重新搜索|重新搜|重新查|重新找|帮我|请问|一下|找找|看看|搜索|查询|推荐|列出|"
-    r"有啥|有没有|都有什么|哪些|什么|所有|全部|不限|相关|有关|关于|围绕|方面|领域|行业|主题|"
-    r"技术(?=活动|沙龙|大会|交流)|活动|地区|全省|全国|国内|海外|线上|线下|"
+    r"有啥|有没有|都有什么|哪些|什么|所有|全部|相关|有关|关于|围绕|方面|领域|行业|主题|"
+    r"技术(?=活动|沙龙|大会|交流)|活动|"
+    r"\b(?:how many|what|are|there|show|find|me|events?)\b|"
+    r"[请给我想查搜找看下有的在和或跟与是个吗呢吧呀及类都些场]|[\s，。！、？,.!?（）()]+"
+)
+BROWSE_WORDS = re.compile(
+    r"不限|地区|全省|全国|国内|海外|线上|线下|市|省|"
     r"周[一二三四五六日天末]|工作日|晚上|白天|付费|近期|最新|即将|举办|参加|可以|报名|"
-    r"\b(?:how many|what|are|there|show|find|me|this week|next week|today|events?|free)\b|"
-    r"[请给我想查搜找看下有的在和或跟与是个吗呢吧呀市省及类都些场]|[\s，。！、？,.!?（）()]+",
+    r"\b(?:this week|next week|today|free)\b|" + BROWSE_PHRASES,
     re.IGNORECASE,
 )
 
@@ -415,6 +419,14 @@ TOPIC_PATTERN = re.compile(
     + r")(?![a-z0-9])",
     re.IGNORECASE,
 )
+
+
+def only_topic_and_date(question, topics):
+    # Ignore unsolicited restrictions only if no other user instruction remains.
+    text = PERIOD.sub("", question)
+    for word in sorted(topics, key=len, reverse=True):
+        text = re.sub(re.escape(word), "", text, flags=re.IGNORECASE)
+    return not re.sub(BROWSE_PHRASES, "", AI_NAME.sub("", text), flags=re.IGNORECASE)
 
 
 def stable_topics(question, changes):
@@ -596,6 +608,8 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
     if not generic:
         topics = stable_topics(normalized, changes)
         if topics:
+            if only_topic_and_date(normalized, topics):
+                changes.clear()
             changes["keywords"] = topics
         elif changes.get("keywords"):
             changes.pop("keywords")

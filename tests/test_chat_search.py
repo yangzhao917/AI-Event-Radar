@@ -319,12 +319,18 @@ class ChatSearchTests(unittest.TestCase):
                 with self.subTest(question=question, words=words):
                     planner = Mock(
                         return_value=dict(
-                            changes=dict(tech=["大模型"]), keywords=words, reply=""
+                            changes=dict(
+                                tech=["大模型"], area=["中国（含港澳台）"], fee=["免费"]
+                            ),
+                            keywords=words,
+                            reply="",
                         )
                     )
                     plan = plan_search(question, "", date.today(), planner)
                     self.assertEqual(plan["changes"]["keywords"], expected)
                     self.assertNotIn("tech", plan["changes"])
+                    self.assertNotIn("area", plan["changes"])
+                    self.assertNotIn("fee", plan["changes"])
         with self.assertLogs("scripts.conversation"):
             plan = plan_search(
                 "有哪些关于人工智能安全的活动？",
@@ -333,6 +339,16 @@ class ChatSearchTests(unittest.TestCase):
                 Mock(side_effect=TimeoutError()),
             )
         self.assertEqual(plan["changes"]["keywords"], expected)
+
+    def test_explicit_scope_survives_alias_expansion(self):
+        planner = Mock(return_value=dict(changes=dict(fee=["免费"]), reply=""))
+        plan = plan_search(
+            "湖北本周免费的人工智能安全活动", "", date(2026, 12, 29), planner
+        )
+        self.assertEqual(plan["changes"]["area"], ["湖北"])
+        self.assertEqual(plan["changes"]["fee"], ["免费"])
+        self.assertEqual(plan["changes"]["dates"], ["2026-12-29", "2027-01-03"])
+        self.assertIn("AI Safety", plan["changes"]["keywords"])
 
     def test_topic_scope_literals_and_multiple_topics(self):
         for question, words, expected in [
