@@ -1,0 +1,16 @@
+[Unit]
+Description=Radar PNVS request
+[Service]
+DynamicUser=yes
+User=radar-sms
+EnvironmentFile=/etc/radar-sms.env
+ExecStart=/usr/bin/node /opt/radar-sms/sms.cjs
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+RuntimeMaxSec=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

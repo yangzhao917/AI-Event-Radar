@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 活动雷达 · 组合筛选</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f5;color:#172f32;font:15px/1.65 system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:28px 24px}header,.bar,article div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:26px;margin:0}small,summary,.note{color:#52686a;font-size:13px}
+.layout{display:grid;grid-template-columns:370px minmax(0,1fr);gap:24px;margin-top:18px}
+aside,article{background:white;border:1px solid #dce5e1;border-radius:14px;padding:18px}
+aside{align-self:start}article{margin-bottom:12px;overflow-wrap:anywhere}
+button,input,select{font:inherit;color:inherit}button,select,summary,label{cursor:pointer}
+button,select{border:1px solid #d4e0dc;border-radius:8px;background:white;padding:5px 10px;font-size:14px}
+button[aria-pressed=true]{background:#076655;color:white;border-color:#076655}
+button:hover{border-color:#076655}button span{opacity:.76;font-size:12px;margin-left:5px}
+input[type=search]{width:100%;padding:10px 12px;border:1px solid #bad1cb;border-radius:8px;margin:12px 0}
+input[type=checkbox]{accent-color:#076655}fieldset{border:0;padding:0;margin:14px 0;min-width:0}
+legend{font-weight:650;margin-bottom:6px;padding:0}.chips{display:flex;gap:6px;flex-wrap:wrap}
+.bar{flex-wrap:wrap;padding-bottom:10px}#count{color:#076655;font-size:20px;font-weight:bold}
+p{margin:9px 0}a{color:#076655;white-space:nowrap;text-decoration:none;font-weight:600}
+.tag{background:#eaf5ef;color:#155f51;font-size:13px;padding:2px 8px;border-radius:6px}
+details{margin-top:10px;font-size:13px}#active{margin-bottom:10px;color:#065e4e}
+#empty{text-align:center;padding:40px 12px}#filters>summary{font-weight:bold;color:#172f32;font-size:15px}
+@media(min-width:801px){aside{position:sticky;top:14px;max-height:calc(100vh - 28px);display:flex;flex-direction:column}aside>.bar{flex-shrink:0;border-bottom:1px solid #dce5e1}.scroll{overflow:auto;scroll-padding:8px}}
+@media(max-width:800px){.layout{display:block}main{padding:16px}aside{margin-bottom:14px}h1{font-size:21px}header{align-items:start;flex-direction:column;gap:2px}article{padding:14px}}
+</style>
+<main>
+<header><h1>AI 活动雷达</h1><small id="stamp"></small></header>
+<div class="note">按列表线索筛选，未限定日期。跨平台可能重复，报名状态请查原页。</div>
+<div class="layout">
+<aside>
+<div class="bar"><strong>组合筛选</strong><button id="reset">全部重置</button></div>
+<div class="scroll"><input type="search" aria-label="搜索活动" placeholder="搜索活动，多个关键词用空格分隔">
+<div class="note">同组满足任一项，跨组同时满足。数字表示符合其他组条件时，各选项可匹配的条数。</div>
+<details id="filters" open><summary>筛选条件</summary><div id="groups"></div>
+<label><input type="checkbox" id="exclude"> 排除商业推广信号</label>
+<p class="note">工作日按周一至周五计算，白天按上海时间 06:00 至 18:00 前开场计算。混合票种可同时命中免费和收费。价值标签仅提示文案特征，未标明表示证据不足。</p>
+</details></div>
+</aside>
+<section>
+<div class="bar"><output id="count" aria-live="polite"></output><select aria-label="排序"><option value="">原始顺序</option></select></div>
+<div id="active"></div>
+<div id="empty" hidden>没有符合全部条件的线索。可取消部分条件或选择「未标明」。</div>
+<div id="results"></div>
+</section>
+</div>
+</main>
+<script>
+const {items,checked,labels,options,unknown,ratings}=__DATA__;
+const find=selector=>document.querySelector(selector);
+const search=find('input[type=search]'),sort=find('select'),exclude=find('#exclude');
+const groups={},buttons=[];
+function element(tag,text){
+  const node=document.createElement(tag);
+  node.textContent=text;
+  return node;
+}
+find('#stamp').textContent=(checked?checked.slice(0,16).replace('T',' ')+' · ':'')+items.length+' 条线索';
+if(matchMedia('(max-width:800px)').matches)find('#filters').open=false;
+for(const value of options.value)sort.add(new Option(value+'优先',value));
+const ratingsPanel=document.createElement('details');
+ratingsPanel.append(element('summary','人工评级 · 技术、嘉宾、人脉、推广'));
+ratingsPanel.append(element('p','仅按人工标注筛选高、中、低。没有评级时可用上方文案线索。'));
+for(const [key,title] of Object.entries(labels)){
+  const selected=groups[key]=new Set();
+  const field=document.createElement('fieldset'),chips=document.createElement('div');
+  chips.className='chips';
+  field.append(element('legend',title),chips);
+  (key in ratings?ratingsPanel:find('#groups')).append(field);
+  for(const choice of [...options[key],unknown]){
+    const button=element('button',choice),count=element('span','');
+    button.setAttribute('aria-label',title+' '+choice);
+    button.append(count);
+    button.onclick=()=>{
+      if(selected.has(choice))selected.delete(choice);else selected.add(choice);
+      update();
+    };
+    buttons.push({key,choice,button,count});
+    chips.append(button);
+  }
+}
+find('#groups').append(ratingsPanel);
+function card(item){
+  const row=document.createElement('article'),head=document.createElement('div');
+  const link=element('a','查看来源 ↗');
+  link.href=item.url;link.target='_blank';link.rel='noreferrer';
+  head.append(element('small',[...item.tags.city,...item.tags.site,item.verified?'已核实':'待核实'].join(' · ')),link);
+  row.append(head);
+  if(item.start)row.append(element('strong',item.start.replace('T',' ')));
+  row.append(element('p',item.text));
+  const chips=document.createElement('div');
+  chips.className='chips';chips.style.justifyContent='flex-start';
+  for(const [key,values] of Object.entries(item.tags)){
+    if(key==='site'||key==='city')continue;
+    for(const value of values){
+      if(value===unknown)continue;
+      const tag=element('span',key in ratings?ratings[key]+' · '+value:value);
+      tag.className='tag';chips.append(tag);
+    }
+  }
+  const info=document.createElement('details');
+  info.append(element('summary','标签依据与缺失信息'));
+  for(const [key,title] of Object.entries(labels)){
+    if(key==='site'||key==='city')continue;
+    info.append(element('p',title+' · '+item.tags[key].map(v=>item.evidence[v]?v+'（'+item.evidence[v]+'）':v).join('、')));
+  }
+  row.append(chips,info);
+  return row;
+}
+const cards=new Map(items.map(item=>[item,card(item)]));
+function update(){
+  const words=search.value.trim().toLowerCase().split(/\s+/);
+  const active=Object.entries(groups).filter(([,set])=>set.size);
+  const base=items.filter(item=>
+    (!exclude.checked||(!item.tags.value.includes('商业推广')&&!item.tags.promotion.includes('高')))&&
+    words.every(word=>item.text.toLowerCase().includes(word)));
+  const matches=(item,skip)=>active.every(([key,set])=>key===skip||item.tags[key].some(v=>set.has(v)));
+  const rows=base.filter(item=>matches(item));
+  const available={};
+  for(const key of Object.keys(labels))available[key]=groups[key].size?base.filter(item=>matches(item,key)):rows;
+  if(sort.value)rows.sort((a,b)=>Number(b.tags.value.includes(sort.value))-Number(a.tags.value.includes(sort.value)));
+  for(const {key,choice,button,count} of buttons){
+    button.setAttribute('aria-pressed',groups[key].has(choice));
+    count.textContent=available[key].filter(item=>item.tags[key].includes(choice)).length;
+  }
+  find('#count').textContent=rows.length+' / '+items.length+' 条';
+  const conditions=active.map(([key,set])=>labels[key]+' · '+[...set].join(' 或 '));
+  if(exclude.checked)conditions.push('排除商业推广');
+  find('#active').textContent=conditions.join('　＋　');
+  find('#empty').hidden=rows.length>0;
+  find('#results').replaceChildren(...rows.map(row=>cards.get(row)));
+}
+find('#reset').onclick=()=>{
+  Object.values(groups).forEach(set=>set.clear());
+  search.value=sort.value='';exclude.checked=false;update();
+};
+search.oninput=exclude.onchange=sort.onchange=update;
+update();
+</script>
+</html>

@@ -1,18 +1,71 @@
 # 运行手册
 
-在私人工作目录运行，R 指向已安装的技能目录。首次执行去掉两处 --previous 和紧随其后的文件名。每轮另存新文件。
+## 线上查询与统计
+
+优先打开[活动雷达](https://radar.yangzhao.tech/)。做统计时只读一次公开接口，从同一批数据计算各项数字。以下命令输出未结束场次、各渠道覆盖场数和复核进度，不触发采集。
+
+```sh
+curl -fsS --compressed https://radar.yangzhao.tech/api/state | python3 -c '
+import json, sys
+from collections import Counter
+data = json.load(sys.stdin)
+live = [item for item in data["items"] if not item["ended"]]
+print(data["activeChecked"], "采集中" if data["busy"] else "空闲")
+print("未结束", len(live), "场")
+print(Counter(site for item in live for site in set(item["tags"]["site"])))
+print(data.get("dedup", "本次响应未提供智能去重统计"))
+'
+```
+
+- 默认 `items` 含近期已结束场次。未结束看 `liveCount` 或筛选 `ended=false`，报名资格另核。统计城市或日期子集时，先筛选再计数。
+- 每场对其 `tags.site` 中的每个渠道各计一次。各渠道合计可能超过独立场次，差值表示多计的渠道次数。统计多来源活动数时，逐场判断不同渠道数是否大于一。
+- 如有 `dedup`，`before → after` 表示同一批未结束记录在智能合并前后的数量，`removed` 是减少的记录数。此前已经按网址和共同报名入口归并。`totalBefore → totalAfter` 包含近期已结束活动。`pending` 是整个窗口待复核的记录对数，不能直接从场数中扣除。
+- 用 `health` 查看各页最近成功时间、错误和缓存沿用情况。采集进行中或复核未完成时标明状态。[历史快照](https://radar.yangzhao.tech/#history)按当次采集记录展示，不能直接用历史条数减去首页场数估算去重效果。
+
+## 离线清单与公告
+
+在私人工作目录运行，R 指向实际技能目录。首次执行省略 --previous 和紧随其后的文件名。每轮另存新文件。
 
 ```sh
 R="${CODEX_HOME:-$HOME/.codex}/skills/ai-event-radar"
-python3 "$R/scripts/discover.py" --previous last-links.json > candidates.json
 # 按 verify.md 逐项核对后，参照 examples/events.json 另存 current.json
 python3 "$R/scripts/events.py" current.json --previous previous.json > report.txt
 python3 "$R/scripts/events.py" current.json --mode pick > pick.html
 python3 "$R/scripts/events.py" current.json --mode notice --limit 1800 --ids '["demo-sh"]' > notice.txt
 ```
 
-候选文件的 coverage 记录每页解析到的链接数和错误，candidates 是去重后的线索，new_link 仅指上次未见该网址。返回码 2 可能表示没有解析到链接，先查错误。候选可能含旧活动、线上活动及其他主题，不能直接传给 events.py。
+仅在用户明确要求独立本地采集时，才运行 `python3 "$R/scripts/discover.py" > candidates.json`，结果留在本地。候选文件的 coverage 记录每页解析到的链接数 count、去重前符合时间范围的数量 matched、补查提示 manual 或错误 error，candidates 是按网址归并的线索，未经过线上智能去重，new_link 仅指上次未见该网址。未匹配到指定地区线索不能推断为零场。遇到登录、验证码或拒绝访问时停止该渠道，记录缺口。返回码 2 可能表示没有解析到链接，先查错误。候选可能含旧活动、线上活动及其他主题，不能直接传给 events.py。
 
 清单格式参见 [示例](../examples/events.json)。start、end 及可选 deadline 用 ISO 8601，如 2030-12-24T23:00+08:00。source 填主办方和核验来源。url 用完整 HTTPS 入口。status 可填 open、waitlist、full、closed、cancelled、unknown。仅 verified 为 true 且状态为 open 或 waitlist 的有效场次可选，截止时自动关闭。缺失关键字段的线索另存调查稿。
 
 用户在本地网页勾选后复制数组，用该数组替换演示 ID。公告保留报名要求、群介绍和完整网址，亮点由助手另写。分条标记不复制。不要提交私人清单或生成文件。
+
+## 多维组合筛选
+
+线上接口的 `items` 不能直接传给离线筛选脚本。用 `python3 "$R/scripts/search.py" candidates.json > search.html` 生成可离线打开的筛选页面。也可传入 current.json，使用已补齐的时间和报名条件。按输入快照全量检索，日期窗口、是否仍在报名和是否可进公告沿用原核验流程。页面含输入中的活动信息，请保存在私人目录。
+
+同组多选取并集，不同组取交集。多个关键词按空格分隔，正文需全部包含。命令行选项可重复，先过滤再生成页面，重置仅恢复该页面内的数据。加 `--format json` 输出带标签和依据的结果数组，仅用于检索。
+
+```sh
+python3 "$R/scripts/search.py" candidates.json --city 上海 --tech Agent --tech 大模型 --day 周末 --period 白天 --fee 免费 --exclude-promo --format json
+python3 "$R/scripts/search.py" current.json --business 企业落地 --kind 工作坊 --access 审核制 --value 技术深度 --query "实战" > workshop.html
+```
+
+| 筛选组 | 参数 | 匹配规则 |
+|---|---|---|
+| 基本信息 | --city / --site / --query | 城市、来源精确匹配，关键词忽略英文大小写 |
+| 技术方向 | --tech | 大模型、Agent、AI 编程、多模态、具身智能、AI Infra |
+| 商业方向 | --business | AI 创业、融资、出海、企业落地、商业化 |
+| 活动属性 | --kind | 技术交流、资源对接、产品发布、投资路演、黑客松、沙龙、工作坊、峰会 |
+| 参与门槛 | --fee / --access | 免费、收费可同时命中。审核制、邀请制、免审核单独筛选 |
+| 时间偏好 | --day / --period | 按上海开场时间，周一至五算工作日，周六日算周末，不校正调休。06:00 至 18:00 前为白天，其余为晚上 |
+| 活动价值线索 | --value / --exclude-promo | 技术深度、嘉宾资历、人脉价值、商业推广。页面支持优先显示命中项。排除推广会去掉有推广信号或推广程度评为高的记录 |
+| 活动价值人工评级 | --depth / --speakers / --networking / --promotion | 技术深度、嘉宾质量、人脉价值、商业推广程度分别按高、中、低筛选 |
+
+展开「标签依据与缺失信息」查看原词。标签来自关键词匹配，可能误判，不能替代报名页核验。候选仅从开头的月日、星期和可选时刻识别时间偏好。缺失项可选「未标明」，不会默认免费或免审核。人工评级仅使用有依据的标注，不从嘉宾职称自动推断质量。
+
+可在单条记录的 `facets` 中按参数名覆盖自动标签，未填写的组保留自动识别，空数组清除该组。每个人工评级只可选一个等级。例如：
+
+```json
+{"facets":{"tech":["Agent","大模型"],"access":["审核制"],"depth":["高"],"speakers":["中"],"networking":["高"],"promotion":["低"]}}
+```

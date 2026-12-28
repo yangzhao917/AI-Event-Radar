@@ -7,3 +7,7 @@ local/
 *.json
 !examples/*.json
 pick.html
+
+!requirements-web.txt
+.venv/
+*.sqlite3*

@@ -1,0 +1,10 @@
+/var/log/ai-event-radar/access.log {
+    daily
+    rotate 1
+    missingok
+    notifempty
+    create 0640 www-data event-radar
+    postrotate
+        /usr/sbin/nginx -s reopen
+    endscript
+}

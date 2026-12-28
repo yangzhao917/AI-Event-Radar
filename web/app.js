@@ -1,0 +1,1194 @@
+"use strict";
+const $ = (selector) => document.querySelector(selector);
+const paths = {
+  install: "M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
+  pulse: "M2 12h5l3-9 4 18 3-9h5",
+  calendar:
+    "M5 4h14q2 0 2 2v13q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M3 10h18M7 2v5M17 2v5",
+  bookmark: "M6 3h12q1 0 1 2v16l-7-5-7 5V5q0-2 1-2Z",
+  layers: "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
+  clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
+  refresh:
+    "M21 10a9 9 0 0 0-16-4L2 9m0-6v6h6m-5 5a9 9 0 0 0 16 4l3-3m0 6v-6h-6",
+  reset: "M3 10a9 9 0 1 1 1 7M3 4v6h6",
+  stars:
+    "M10 4C9 12 8 13 1 14c7 1 8 2 9 9 1-7 2-8 9-9-7-1-8-2-9-10ZM19 1l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z",
+  chat: "M8 20l-5 2 1-5a10 9 0 1 1 4 3M8 12h.1m4 0h.1m4 0h.1",
+  send: "M2 10L22 2l-8 20-3-9Zm9 3L22 2",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6",
+  pin: "M20 10q0 5-8 12-8-7-8-12a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  sliders:
+    "M2 5h4m4 0h12M2 12h11m4 0h5M2 19h6m4 0h10M10 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+};
+function node(tag, text = "", cls = "") {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  el.className = cls;
+  return el;
+}
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [key, value] of Object.entries({
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": 1.8,
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": true,
+  }))
+    svg.setAttribute(key, value);
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", paths[name]);
+  svg.append(path);
+  return svg;
+}
+document
+  .querySelectorAll("[data-icon]")
+  .forEach((i) => i.replaceWith(icon(i.dataset.icon)));
+sessionStorage.removeItem("radarManager");
+if (location.hash.startsWith("#manage="))
+  history.replaceState(null, "", location.pathname);
+function track(kind, details = {}) {
+  if (navigator.globalPrivacyControl || navigator.doNotTrack === "1") return;
+  fetch("/api/track", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, ...details }),
+    keepalive: true,
+  }).catch(() => {});
+}
+function view() {
+  let uid = crypto.randomUUID();
+  try {
+    const old = JSON.parse(localStorage.getItem("radarVisitor"));
+    if (old?.until > Date.now()) uid = old.uid;
+    else
+      localStorage.setItem(
+        "radarVisitor",
+        JSON.stringify({ uid, until: Date.now() + 90 * 86400000 }),
+      );
+  } catch {}
+  track("view", { uid });
+}
+if (
+  !navigator.globalPrivacyControl &&
+  navigator.doNotTrack !== "1" &&
+  crypto.randomUUID
+)
+  view();
+function countClick(a, item, kind) {
+  const hit = () => track(kind, { url: item.url });
+  a.addEventListener("click", hit);
+  a.addEventListener("auxclick", (e) => {
+    if (e.button === 1) hit();
+  });
+}
+let state,
+  tab = ["health", "history", "saved"].includes(location.hash.slice(1))
+    ? location.hash.slice(1)
+    : "discover",
+  snapshot = null,
+  filters = {},
+  dates = ["", ""],
+  topics = [],
+  periodView = "全部",
+  expandedCities = false,
+  pageSize = 30,
+  exclude = false,
+  chatVersion = 0;
+const keyword = $("input[type=search]"),
+  sort = $("select"),
+  thread = $("#thread");
+const favorites = () =>
+  new Map(JSON.parse(localStorage.getItem("radarSaved") || "[]"));
+const fmt = (iso) => iso.slice(0, 16).replace("T", " ");
+function notify(message = "") {
+  $("#alert").hidden = !message;
+  $("#alert").textContent = message;
+}
+async function api(path, body, signal) {
+  const headers = { "Content-Type": "application/json" };
+
+  const options = body
+    ? { method: "POST", headers, body: JSON.stringify(body), signal }
+    : { signal };
+  let res = await fetch("/api/" + path, options);
+  // Only retry read-only views and filters, never commands or model calls.
+  if (res.status === 429 && (path.startsWith("state?") || path === "events")) {
+    const wait = Number(res.headers.get("Retry-After"));
+    if (!wait || wait <= 3) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, wait > 0 ? wait * 1000 : 420),
+      );
+      signal?.throwIfAborted();
+      res = await fetch("/api/" + path, options);
+    }
+  }
+  const value = res.ok ? await res.json() : await res.json().catch(() => ({}));
+  if (!res.ok)
+    throw Error(
+      value.error ||
+        { 403: "无权修改全站设置", 429: "操作频繁，请稍后再试" }[res.status] ||
+        "请求失败，请稍后重试",
+    );
+  return value;
+}
+const guard = (fn) => async (event) => {
+  try {
+    await fn(event);
+  } catch (e) {
+    if (e.name !== "AbortError") notify(e.message);
+  }
+};
+function reset() {
+  filters = {};
+  periodView = "全部";
+  expandedCities = false;
+  dates = ["", ""];
+  topics = [];
+  exclude = false;
+  keyword.value = sort.value = "";
+  thread.replaceChildren();
+  thread.hidden = true;
+  chatVersion++;
+  pageSize = 30;
+}
+function sourceUrls(item) {
+  return [
+    ...new Set([
+      item.url,
+      ...(item.sources || item.signupSources || []).map((x) => x.url),
+      ...(item.registrations || []).map((x) => x.url),
+    ]),
+  ];
+}
+function source() {
+  if (tab !== "saved") return state.items;
+  const current = new Map();
+  for (const row of state.items)
+    for (const url of sourceUrls(row)) current.set(url, row);
+  return [
+    ...new Set(
+      [...favorites().values()]
+        .reverse()
+        .map((row) => current.get(row.url) || row),
+    ),
+  ];
+}
+function filterPanel() {
+  const panel = $("#filters");
+  panel.replaceChildren();
+  const more = node("details");
+  more.append(node("summary", "人工评级与未标明项"));
+  if (tab === "discover" && !snapshot) {
+    const group = node("div", "", "group"),
+      choices = node("div", "", "switches");
+    for (const option of ["全部", "未结束", "近30天已结束"]) {
+      const btn = node("button", option);
+      btn.setAttribute("aria-pressed", periodView === option);
+      btn.setAttribute("aria-label", "活动状态 " + option);
+      btn.onclick = () => {
+        periodView = option;
+        updateFilters();
+      };
+      choices.append(btn);
+    }
+    group.append(node("strong", "活动状态"), choices);
+    panel.append(group);
+  }
+  for (const name of [
+    "area",
+    "city",
+    "site",
+    "tech",
+    "business",
+    "kind",
+    "fee",
+    "access",
+    "day",
+    "period",
+    "value",
+    ...Object.keys(state.ratings),
+  ]) {
+    const block = node("div", "", "group"),
+      buttons = node("div", "", "switches");
+    const options =
+      state.options[name] ||
+      [...new Set(source().flatMap((item) => item.tags[name] || []))]
+        .sort()
+        .reverse();
+    const choices = filters[name] || [];
+    if (name === "city") {
+      const counts = new Map(Object.entries(state.cityCounts || {}));
+      if (!state.cityCounts)
+        for (const item of source())
+          for (const city of item.tags.city)
+            counts.set(city, (counts.get(city) || 0) + 1);
+      options.sort(
+        (a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b, "zh-CN"),
+      );
+    }
+    if (name === "area")
+      options.splice(
+        0,
+        options.length,
+        "中国（含港澳台）",
+        "港澳台",
+        "香港",
+        "澳门",
+        "台湾",
+        "线上",
+        "海外",
+        "其他地区",
+        "未标明",
+      );
+    const addChoice = (option, container) => {
+      const button = node("button", option || "全部");
+      button.setAttribute(
+        "aria-pressed",
+        option ? choices.includes(option) : !choices.length,
+      );
+      button.setAttribute(
+        "aria-label",
+        state.labels[name] + " " + button.textContent,
+      );
+      button.onclick = () => {
+        filters[name] = !option
+          ? []
+          : choices.includes(option)
+            ? choices.filter((v) => v !== option)
+            : [...choices, option];
+        updateFilters();
+      };
+      container.append(button);
+    };
+    if (["area", "city", "fee", "day", "period", "site"].includes(name))
+      addChoice("", buttons);
+    for (const [index, option] of options.entries()) {
+      if (
+        name !== "city" ||
+        expandedCities ||
+        index < 9 ||
+        choices.includes(option)
+      )
+        addChoice(option, buttons);
+    }
+    if (name === "city" && options.length > 9) {
+      const toggle = node(
+        "button",
+        expandedCities ? "收起城市" : "更多城市（" + options.length + "）",
+      );
+      toggle.onclick = () => {
+        expandedCities = !expandedCities;
+        updateFilters();
+      };
+      buttons.append(toggle);
+    }
+    if (name in state.ratings) addChoice(state.unknown, buttons);
+    else {
+      const missing = node("div", "", "group"),
+        row = node("div", "", "switches");
+      missing.append(node("strong", state.labels[name]), row);
+      addChoice(state.unknown, row);
+      more.append(missing);
+    }
+    block.append(
+      node("strong", state.labels[name].replace("活动价值线索", "活动价值")),
+      buttons,
+    );
+    (name in state.ratings ? more : panel).append(block);
+    if (name === "period") {
+      const range = node("div", "", "group"),
+        fields = node("div", "", "switches");
+      range.append(node("strong", "开场日期"), fields);
+      dates.forEach((v, i) => {
+        const input = node("input");
+        input.type = "date";
+        input.value = v;
+        input.setAttribute("aria-label", i ? "结束日期" : "开始日期");
+        input.onchange = () => {
+          dates[i] = input.value;
+          render();
+        };
+        fields.append(input);
+      });
+      panel.append(range);
+    }
+  }
+  const label = node("label"),
+    check = node("input");
+  check.type = "checkbox";
+  check.checked = exclude;
+  check.onchange = () => {
+    exclude = check.checked;
+    render();
+  };
+  label.append(check, " 排除商业推广信号");
+  panel.append(
+    label,
+    more,
+    node(
+      "p",
+      "同组任选，跨组同时满足。日期按列表月日与星期推算，未标明日期的活动不参与日期筛选。",
+      "note",
+    ),
+  );
+}
+function recordSearch() {
+  if (tab === "discover" && !snapshot)
+    track("search", {
+      keyword: keyword.value || topics.join(" "),
+      filters,
+      period: periodView,
+      exclude,
+    });
+}
+function updateFilters(initial = false) {
+  if (!initial) recordSearch();
+  if (tab === "discover" && !snapshot) {
+    const params = new URLSearchParams();
+    for (const key of ["area", "city", "site"])
+      for (const value of filters[key] || []) params.append(key, value);
+    if (periodView !== "全部") params.set("status", periodView);
+    const query = params.size ? "?" + params : "";
+    if (location.search !== query)
+      history.replaceState(null, "", location.pathname + query);
+  }
+  const scroll = $("#filters").scrollTop,
+    open = $("#filters details")?.open;
+  filterPanel();
+  $("#filters details").open = !!open;
+  $("#filters").scrollTop = scroll;
+  if (!initial) pageSize = 30;
+  return render(initial);
+}
+function conditionList() {
+  const choices = Object.entries(filters)
+    .filter(([, v]) => v.length)
+    .map(([k, v]) => state.labels[k] + " · " + v.join(" 或 "));
+  if (periodView !== "全部") choices.push(periodView);
+  if (dates.some(Boolean))
+    choices.push((dates[0] || "不限") + " 至 " + (dates[1] || "不限"));
+  if (topics.length) choices.push(topics.join(" 或 "));
+  if (exclude) choices.push("排除推广");
+  return choices;
+}
+function results() {
+  const words = keyword.value.toLowerCase().trim().split(/\s+/);
+  const rows = source().filter((item) => {
+    const text = [
+      item.text,
+      item.title,
+      item.organizer,
+      item.venue,
+      ...(item.variants || []),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return (
+      (periodView === "全部" ||
+        (periodView === "未结束" ? !item.ended : item.ended)) &&
+      (!exclude ||
+        (!item.tags.value.includes("商业推广") &&
+          !item.tags.promotion.includes("高"))) &&
+      (!dates[0] || item.date >= dates[0]) &&
+      (!dates[1] || item.date <= dates[1]) &&
+      Object.entries(filters).every(
+        ([k, values]) =>
+          !values.length || values.some((v) => item.tags[k]?.includes(v)),
+      ) &&
+      (!topics.length ||
+        topics.some((word) => text.includes(word.toLowerCase()))) &&
+      words.every((word) => text.includes(word))
+    );
+  });
+  if (sort.value === "date")
+    rows.sort(
+      (a, b) =>
+        (a.date || "9999").localeCompare(b.date || "9999") ||
+        a.time?.localeCompare(b.time),
+    );
+  else if (sort.value === "new")
+    rows.sort(
+      (a, b) => Number(b.change === "新增") - Number(a.change === "新增"),
+    );
+  else if (sort.value)
+    rows.sort(
+      (a, b) =>
+        Number(b.tags.value.includes(sort.value)) -
+        Number(a.tags.value.includes(sort.value)),
+    );
+  return rows;
+}
+function eventCard(item, saved) {
+  const card = node("article"),
+    date = node("div", "", "date"),
+    event = node("div", "", "event"),
+    line = node("div", "", "line");
+  if (item.date)
+    date.append(
+      node("b", item.date.slice(8)),
+      node(
+        "span",
+        +item.date.slice(5, 7) +
+          "月 " +
+          "周" +
+          "日一二三四五六"[new Date(item.date + "T00:00:00Z").getUTCDay()],
+      ),
+    );
+  else date.append(icon("calendar"), node("span", "待核实"));
+  const link = node("a", item.title || item.text.slice(0, 65));
+  link.href = item.url;
+  countClick(
+    link,
+    item,
+    ["活动行", "Luma"].includes(item.tags.site[0]) ? "signup" : "open",
+  );
+  link.target = "_blank";
+  link.rel = "noreferrer";
+  const mark = node("button", "", "mark");
+  const urls = sourceUrls(item);
+  const isSaved = urls.some((url) => saved.has(url));
+  mark.setAttribute("aria-pressed", isSaved);
+  mark.title = isSaved ? "取消收藏" : "收藏活动";
+  mark.setAttribute("aria-label", mark.title);
+  mark.append(icon("bookmark"));
+  mark.onclick = guard(() => {
+    const all = favorites();
+    if (isSaved) urls.forEach((url) => all.delete(url));
+    else all.set(item.url, item);
+    localStorage.setItem("radarSaved", JSON.stringify([...all]));
+    if (tab === "saved") render();
+    else card.replaceWith(eventCard(item, all));
+  });
+  line.append(
+    link,
+    node("small", "来源 · " + item.tags.site.join(" · ")),
+    mark,
+  );
+  const meta = node("div", "", "meta");
+  function detail(name, text) {
+    const part = node("span");
+    part.append(icon(name), " " + text);
+    meta.append(part);
+  }
+  if (item.date)
+    detail("clock", [item.date, item.time].filter(Boolean).join(" "));
+  const place = item.text.match(
+    /[^\s·]{2,10}·[^¥，。]{1,36}?(?= 免费| ¥|$| 待定| No)/,
+  );
+  detail(
+    "pin",
+    item.venue
+      ? item.venue.startsWith(item.tags.city[0])
+        ? item.venue
+        : item.tags.city[0] + " · " + item.venue
+      : place?.[0] || item.tags.city[0],
+  );
+  if (item.organizer) meta.append(node("span", "主办方 · " + item.organizer));
+  const signups =
+    item.registrations ||
+    (item.registration
+      ? [
+          {
+            url: item.registration,
+            name: item.tags.site.includes("活动行") ? "活动行" : "Luma",
+            stale: item.signupStale,
+            checked: item.linkChecked,
+          },
+        ]
+      : []);
+  for (const [i, entry] of signups.entries()) {
+    const signup = node(
+      "a",
+      entry.name + "报名" + (signups.length > 1 ? " " + (i + 1) : "") + " ↗",
+    );
+    if (entry.stale)
+      meta.append(
+        node("span", "报名链接沿用 " + fmt(entry.checked), "warning"),
+      );
+    signup.href = entry.url;
+    countClick(signup, item, "signup");
+    signup.target = "_blank";
+    signup.rel = "noreferrer";
+    if (entry.checked)
+      signup.title = "公开报名链接采集于 " + fmt(entry.checked);
+    meta.append(signup);
+  }
+  const tags = node("div", "", "tags");
+  const values = ["tech", "business", "kind", "fee", "access"]
+    .flatMap((k) => item.tags[k])
+    .filter((v) => v !== state.unknown);
+  if (item.priority >= 12 && item.reasons?.length)
+    values.unshift("优先 · " + item.reasons.join(" / "));
+  if (item.ended) meta.append(node("span", "已结束", "warning"));
+  if (item.stale)
+    meta.append(
+      node("span", "沿用 " + fmt(item.lastSuccess) + " 的线索", "warning"),
+    );
+  else if (item.change) values.unshift(item.change);
+  for (const v of values.slice(0, 6)) tags.append(node("span", v));
+  const details = node("details");
+  details.append(
+    node("summary", "查看原始线索与标签依据"),
+    node("p", item.text),
+  );
+  for (const text of item.variants || []) details.append(node("p", text));
+  const refs = item.sources || item.signupSources || [];
+  const sources = node("details");
+  sources.append(
+    node(
+      "summary",
+      "全部来源（" +
+        refs.length +
+        "） · " +
+        (item.mergeMethod || "相同报名链接"),
+    ),
+  );
+  for (const source of refs) {
+    const ref = node("a", source.name + " 原文 ↗");
+    ref.href = source.url;
+    countClick(ref, item, "open");
+    ref.target = "_blank";
+    ref.rel = "noreferrer";
+    sources.append(ref, "　");
+  }
+  if (item.via) details.append(node("p", "采集自 " + item.via));
+  const evidence = Object.entries(item.evidence)
+    .map(([k, v]) => k + "（" + v + "）")
+    .join("、");
+  details.append(node("p", evidence || "暂无明确标签，报名条件须查原页。"));
+  event.append(line, meta, tags);
+  if (refs.length > 1) event.append(sources);
+  event.append(details);
+  card.append(date, event);
+  return card;
+}
+let searchRequest, typingTimer;
+function stopSearch() {
+  clearTimeout(typingTimer);
+  searchRequest?.abort();
+  $(".results").removeAttribute("aria-busy");
+}
+async function render(initial = false) {
+  if (!state || tab === "history" || tab === "health") return;
+  stopSearch();
+  const remote = tab === "discover" && !snapshot;
+  let rows, total;
+  if (remote) {
+    let page = state;
+    if (
+      !initial ||
+      periodView !== "全部" ||
+      Object.values(filters).some((v) => v.length) ||
+      keyword.value ||
+      sort.value ||
+      dates.some(Boolean) ||
+      topics.length ||
+      exclude ||
+      pageSize > 30
+    ) {
+      const request = (searchRequest = new AbortController());
+      $(".results").setAttribute("aria-busy", "true");
+      try {
+        page = await api(
+          "events",
+          {
+            filters,
+            period: periodView,
+            dates,
+            topics,
+            exclude,
+            keyword: keyword.value,
+            sort: sort.value,
+            limit: pageSize,
+          },
+          request.signal,
+        );
+      } catch (e) {
+        if (e.name !== "AbortError")
+          notify("查询失败，显示上次结果。" + e.message);
+        return;
+      } finally {
+        if (request === searchRequest)
+          $(".results").removeAttribute("aria-busy");
+      }
+      if (request.signal.aborted) return;
+    }
+    rows = page.items;
+    total = page.total;
+  } else {
+    rows = results();
+    total = rows.length;
+  }
+  const saved = favorites();
+  $("output").textContent = total;
+  $("#rows").replaceChildren(
+    ...rows.slice(0, pageSize).map((row) => eventCard(row, saved)),
+  );
+  if (!rows.length)
+    $("#rows").append(
+      node(
+        "p",
+        tab === "saved" && !saved.size
+          ? "点击活动右侧的书签即可收藏，收藏仅保存在当前浏览器。"
+          : "没有匹配的活动，试试放宽条件或重置筛选。",
+        "empty",
+      ),
+    );
+  $("#more").hidden = total <= pageSize;
+  const selected = conditionList();
+  $("#chosen").textContent = selected.join("　＋　");
+  $("#chosen").hidden = !selected.length;
+  return total;
+}
+function showHealth() {
+  const section = $("#health");
+  section.replaceChildren(
+    node("h2", "渠道监控"),
+    node(
+      "p",
+      "成功率按每页最近 50 次记录统计。保留上次结果的页面会显示最后成功时间。跨页重复链接在首页合并。",
+      "note",
+    ),
+  );
+  const groups = new Map();
+  for (const page of state.health) {
+    if (!groups.has(page.site)) groups.set(page.site, []);
+    groups.get(page.site).push(page);
+  }
+  for (const [site, pages] of groups) {
+    const panel = node("section", "", "panel");
+    const head = node("div", "", "heading");
+    const heading = node("h3");
+    const openSource = node("a", site + " ↗");
+    openSource.href = "/?site=" + encodeURIComponent(site);
+    openSource.setAttribute("aria-label", "查看" + site + "活动");
+    heading.append(openSource);
+    head.append(heading);
+    panel.append(head);
+    if (
+      site === "活动行" &&
+      pages.every((p) => p.page?.includes("#huodongxing"))
+    )
+      panel.append(
+        node(
+          "p",
+          "腾讯云自动识别联谱报名二维码、AIEventNow、WaytoAGI 和 AI Builder Lab 的公开报名链接。同一活动行入口在首页合并，活动行站内搜索仍受限。",
+          "note",
+        ),
+      );
+    if (
+      site === "Luma" &&
+      pages.every((p) => p.page !== "https://luma.com/discover")
+    )
+      panel.append(
+        node(
+          "p",
+          "通过公开日历订阅和报名链接采集。已停用 Discover，统计包含已结束场次。",
+          "note",
+        ),
+      );
+    if (!pages[0].page) {
+      panel.append(node("p", pages[0].manual, "note"));
+    } else {
+      const refresh = node("button", "单独刷新");
+      refresh.setAttribute("aria-label", "单独刷新 " + site);
+      refresh.disabled = state.busy;
+      refresh.onclick = guard(() => refreshSource(site));
+      head.append(refresh);
+      for (const page of pages) {
+        const row = node("div", "", "channel");
+        const label = node("a", page.city || "公开列表");
+        label.href = page.page;
+        label.target = "_blank";
+        label.rel = "noreferrer";
+        const status = page.stale
+          ? "沿用上次"
+          : page.error
+            ? "未成功"
+            : page.lastSuccess
+              ? page.attempts === 0
+                ? "缓存"
+                : "正常"
+              : page.manual
+                ? "需补查"
+                : "暂无记录";
+        const rate = page.total
+          ? Math.round((100 * page.successes) / page.total) +
+            "%（" +
+            page.successes +
+            "/" +
+            page.total +
+            "）"
+          : "—";
+        const timing =
+          page.elapsed != null ? (page.elapsed / 1000).toFixed(1) + " 秒" : "—";
+        row.append(
+          label,
+          node("strong", status, page.error || page.stale ? "warning" : ""),
+          node("span", page.lastSuccess ? page.count + " 条" : "—"),
+          node("span", "成功率 " + rate),
+          node(
+            "span",
+            "耗时 " +
+              timing +
+              (page.attempts > 1
+                ? " · 重试 " + (page.attempts - 1) + " 次"
+                : ""),
+          ),
+          node(
+            "span",
+            "最后成功 " + (page.lastSuccess ? fmt(page.lastSuccess) : "—"),
+          ),
+        );
+        panel.append(row);
+        if (page.error || page.manual)
+          panel.append(
+            node(
+              "p",
+              (page.checked ? fmt(page.checked) + " · " : "") +
+                (page.error || page.manual),
+              "note",
+            ),
+          );
+      }
+    }
+    section.append(panel);
+  }
+}
+
+function showHistory() {
+  const history = $("#history");
+  history.replaceChildren(
+    node("h2", "采集历史"),
+    node(
+      "p",
+      "每批只记录当时实际采到的链接。按来源历史网址判断新增，变更指列表文字变化。首页沿用失败页面的上次结果，标注近 30 天已结束的活动。",
+    ),
+  );
+  function appendRuns(runs) {
+    for (const run of runs) {
+      const entry = node("details");
+      const issues = run.coverage.filter(
+        (p) => p.error || (p.manual && p.matched == null),
+      ).length;
+      entry.append(
+        node(
+          "summary",
+          [
+            fmt(run.checked),
+            run.reason,
+            run.count + " 条",
+            "新增 " + run.added,
+            "变更 " + run.changed,
+            issues + " 页待补查",
+          ].join("　"),
+        ),
+      );
+      entry.ontoggle = () => {
+        if (!entry.open) return;
+        entry.ontoggle = null;
+        for (const p of run.coverage) {
+          const page = node("p"),
+            title = node(
+              p.page ? "a" : "span",
+              p.site +
+                " · " +
+                (p.page
+                  ? decodeURI(p.page).split("/").slice(3).join("/") || "首页"
+                  : ""),
+            );
+          if (p.page) {
+            title.href = p.page;
+            title.target = "_blank";
+            title.rel = "noreferrer";
+          }
+          page.append(
+            title,
+            "　",
+            p.error || "匹配 " + (p.matched ?? 0) + " 条 " + (p.manual || ""),
+          );
+          entry.append(page);
+        }
+        if (run.count) {
+          const view = node("button", "查看该批活动");
+          view.onclick = guard(() => navigate("discover", run.id));
+          entry.append(view);
+        }
+      };
+      history.append(entry);
+    }
+  }
+  appendRuns(state.history);
+  if (state.more) {
+    const older = node("button", "更早的记录");
+    older.onclick = guard(async () => {
+      older.disabled = true;
+      const currentPage = pageRequest;
+      try {
+        const batch = await api(
+          "state?view=history&offset=" +
+            history.querySelectorAll("details").length,
+        );
+        if (currentPage !== pageRequest) return;
+        older.remove();
+        appendRuns(batch.history);
+        if (batch.more) history.append(older);
+      } finally {
+        older.disabled = false;
+      }
+    });
+    history.append(older);
+  }
+  if (!state.history.length)
+    history.append(node("p", "尚无记录，点击立即刷新开始采集。"));
+  else history.querySelector("details").open = true;
+}
+function busy(active) {
+  $("#refresh").disabled = active;
+  document
+    .querySelectorAll("#health button")
+    .forEach((b) => (b.disabled = active));
+  $("#refresh span").textContent = active ? "采集中…" : "立即刷新";
+}
+let pageRequest,
+  firstView = true;
+function highlight() {
+  for (const button of document.querySelectorAll("[data-tab]")) {
+    const selected = button.dataset.tab === tab;
+    button.classList.toggle("active", selected);
+    if (selected) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  const active = $("nav .active");
+  $("#indicator").style.width = active.offsetWidth + "px";
+  $("#indicator").style.transform = "translateX(" + active.offsetLeft + "px)";
+}
+new ResizeObserver(highlight).observe($("nav"));
+function loading() {
+  highlight();
+  $("#browse").hidden = $("#history").hidden = $("#health").hidden = true;
+  $("#loading").textContent = snapshot
+    ? "正在加载历史快照…"
+    : "正在加载" + $("nav .active").textContent.trim() + "…";
+  $("#loading").hidden = false;
+}
+async function load() {
+  pageRequest?.abort();
+  const request = (pageRequest = new AbortController());
+  const view = tab === "saved" && favorites().size ? "bookmarks" : tab;
+  const path = snapshot ? "state?run=" + snapshot : "state?view=" + view;
+  let data;
+  try {
+    data = await api(path, null, request.signal);
+  } catch (e) {
+    if (request.signal.aborted) return;
+    $("#loading").hidden = true;
+    throw e;
+  }
+  if (request.signal.aborted) return;
+  if (firstView && tab === "discover" && !snapshot) {
+    const params = new URLSearchParams(location.search);
+    for (const key of ["area", "city", "site"]) {
+      const supported = new Set(
+        data.options[key] || data.items.flatMap((item) => item.tags[key] || []),
+      );
+      if (key === "site")
+        data.health.forEach((page) => supported.add(page.site));
+      if (key === "area")
+        [
+          "中国（含港澳台）",
+          "港澳台",
+          "香港",
+          "澳门",
+          "台湾",
+          "线上",
+          "海外",
+        ].forEach((x) => supported.add(x));
+      const selected = params
+        .getAll(key)
+        .filter((value) => supported.has(value));
+      if (selected.length) filters[key] = selected;
+    }
+    const status = params.get("status");
+    if (["未结束", "近30天已结束"].includes(status)) periodView = status;
+  }
+  firstView = false;
+  state = data;
+  const entering = !$("#loading").hidden;
+  $("#loading").hidden = true;
+  busy(state.busy);
+  $("#history").hidden = tab !== "history";
+  $("#browse").hidden = tab === "history" || tab === "health";
+  $("#health").hidden = tab !== "health";
+  const stale = state.health.filter((p) => p.stale).length;
+  const failed = state.health.filter((p) => p.error).length;
+  $("#freshness").hidden =
+    !!snapshot ||
+    tab !== "discover" ||
+    !(failed || state.expired || state.dedup);
+  $("#freshness").textContent =
+    [
+      state.dedup
+        ? "未结束 " +
+          state.liveCount +
+          " 场，已合并 " +
+          state.dedup.removed +
+          " 条未结束重复记录"
+        : "",
+      failed ? failed + " 个列表未更新" : "",
+      stale ? stale + " 个沿用上次成功记录" : "",
+      state.expired ? "近 30 天已结束 " + state.expired + " 条" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ") + "　";
+  const check = node("button", "查看渠道");
+  check.onclick = guard(() => navigate("health"));
+  $("#freshness").append(check);
+  $("#listTitle").textContent = tab === "saved" ? "我的收藏" : "活动列表";
+  const run = state.history.find((r) => r.id === state.active) || {
+    checked: state.activeChecked,
+  };
+  $("#stamp").textContent = run.checked
+    ? "更新时间　" + fmt(run.checked).slice(5)
+    : "尚未采集";
+  $("#intro").textContent =
+    tab === "saved"
+      ? "仅显示这台设备当前浏览器的收藏，清除站点数据会移除收藏。"
+      : "收录近 30 天及未来已公布的活动，优先展示中国活动（含港澳台）。";
+  $("#snapshot").hidden = !snapshot;
+  if (snapshot) {
+    const back = node("button", "返回最新");
+    back.onclick = guard(() => navigate("discover"));
+    $("#snapshot").replaceChildren(
+      "原始采集快照（未做智能去重） " + fmt(run.checked),
+      back,
+    );
+  }
+  if (location.hash === "#timer") {
+    history.replaceState(null, "", location.pathname);
+    $("#timer").click();
+  }
+  if (tab === "health") showHealth();
+  else if (tab === "history") showHistory();
+  else updateFilters(true);
+  if (entering && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const panel =
+      tab === "history"
+        ? $("#history")
+        : tab === "health"
+          ? $("#health")
+          : $("#browse");
+    panel.animate(
+      [
+        { opacity: 0.6, transform: "translateY(3px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 150, easing: "ease-out" },
+    );
+  }
+  if (!snapshot && state.history.length && state.active !== state.history[0].id)
+    notify("本轮未取得有效结果，首页沿用之前的成功记录。");
+}
+async function navigate(target, id = null) {
+  if (state && target === tab && id === snapshot) return;
+  stopSearch();
+  state = null;
+  $("#rows").replaceChildren();
+  $("#history").replaceChildren();
+  $("#health").replaceChildren();
+  $("output").textContent = "";
+  $("#more").hidden = true;
+  tab = target;
+  history.replaceState(
+    null,
+    "",
+    location.pathname + (target === "discover" ? "" : "#" + target),
+  );
+  snapshot = id;
+  reset();
+  notify();
+  loading();
+  window.scrollTo(0, 0);
+  await load();
+}
+document
+  .querySelectorAll("[data-tab]")
+  .forEach((b) => (b.onclick = guard(() => navigate(b.dataset.tab))));
+$("#refresh").onclick = guard(() => refreshSource());
+async function refreshSource(site) {
+  busy(true);
+  try {
+    await api("refresh", site ? { site } : {});
+    notify("正在采集公开列表，完成后自动更新。");
+    if (state) state.busy = true;
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(poll, 1200);
+  } catch (e) {
+    busy(false);
+    throw e;
+  }
+}
+let pollTimer;
+async function poll() {
+  try {
+    if (!state) {
+      if (!pageRequest || $("#loading").hidden) await load();
+      return;
+    }
+    const currentPage = pageRequest;
+    const status = await api("status");
+    if (!state || currentPage !== pageRequest) return;
+    if (status.busy) {
+      state.busy = true;
+      busy(true);
+      return;
+    }
+    if (
+      status.latest !== (state.history[0]?.id ?? null) ||
+      state.busy !== status.busy
+    ) {
+      await load();
+      if (!status.busy && state?.history[0]?.count)
+        notify(
+          "本批采到 " +
+            state.history[0].count +
+            " 条，首页未结束 " +
+            state.liveCount +
+            " 条。",
+        );
+    }
+  } catch (e) {
+    notify("连接暂时中断，正在重试…");
+  } finally {
+    pollTimer = setTimeout(poll, state?.busy ? 2200 : 30000);
+  }
+}
+$("#interval").onchange = () => {
+  $("#at").hidden = $("#interval").value !== "0";
+};
+$("#timer").onclick = guard(async () => {
+  if (!state) return;
+  const admin = state.local || (await api("admin/session")).authenticated;
+  $("#enabled").checked = state.timer.enabled;
+  $("#at").value = state.timer.at;
+  const minutes = state.timer.interval_minutes || 0;
+  $("#interval").value = String(minutes);
+  $("#interval").onchange();
+  $("#enabled").disabled = $("#at").disabled = $("#interval").disabled = !admin;
+  const frequency = minutes
+    ? "每 " + minutes + " 分钟采集一次"
+    : "每天 " + state.timer.at + " 采集";
+  $("#saveTimer").hidden = !admin;
+  $("#timerInfo").textContent =
+    (state.timer.enabled ? frequency : "当前未启用") +
+    (admin ? "" : "。全站设置由管理入口修改。");
+  $("dialog").showModal();
+});
+$("#close").onclick = () => $("dialog").close();
+$("#schedule").onsubmit = guard(async (e) => {
+  e.preventDefault();
+  $("dialog").close();
+  await api("timer", {
+    enabled: $("#enabled").checked,
+    at: $("#at").value,
+    interval_minutes: Number($("#interval").value),
+  });
+  await load();
+  notify("定时采集设置已保存");
+});
+$("#reset").onclick = () => {
+  reset();
+  updateFilters();
+  $("#filters").scrollTop = 0;
+  notify();
+};
+$("#filters").hidden = matchMedia("(max-width:900px)").matches;
+$("#filterTitle").onclick = () =>
+  ($("#filters").hidden = !$("#filters").hidden);
+$("#more").onclick = () => {
+  pageSize += 30;
+  render();
+};
+let searchDelay;
+keyword.oninput = () => {
+  clearTimeout(searchDelay);
+  if (keyword.value.trim()) searchDelay = setTimeout(recordSearch, 900);
+  stopSearch();
+  pageSize = 30;
+  typingTimer = setTimeout(() => render(), 160);
+};
+sort.onchange = () => {
+  pageSize = 30;
+  render();
+};
+$("#suggest")
+  .querySelectorAll("button")
+  .forEach(
+    (b) =>
+      (b.onclick = () => {
+        if ($("#chat button").disabled) return;
+        reset();
+        stopSearch();
+        $("#chat input").value = b.textContent;
+        $("#chat").requestSubmit();
+      }),
+  );
+$("#chat").onsubmit = guard(async (e) => {
+  e.preventDefault();
+  const input = $("#chat input"),
+    question = input.value.trim(),
+    button = $("#chat button");
+  if (!state || !question || button.disabled) return;
+  if (/^(重置|重新开始|清空条件)$/.test(question)) {
+    $("#reset").click();
+    input.value = "";
+    return;
+  }
+  const version = ++chatVersion;
+  const context =
+    thread.textContent.slice(-250) + " 当前条件 " + conditionList().join("，");
+  const answer = node("p", "正在理解你的搜索条件…");
+  thread.hidden = false;
+  thread.append(node("p", question), answer);
+  thread.scrollTop = thread.scrollHeight;
+  input.value = "";
+  button.disabled = true;
+  try {
+    const data = await api("chat", { question, context });
+    if (version !== chatVersion) return;
+    for (const [k, v] of Object.entries(data.changes)) {
+      if (k === "dates") dates = v;
+      else if (k === "keywords") topics = v;
+      else if (k === "exclude") exclude = v;
+      else filters[k] = v;
+    }
+    if (data.changes.city && !data.changes.area) filters.area = [];
+    const count = await updateFilters();
+    if (version !== chatVersion) return;
+    if (count == null) {
+      answer.textContent = "查询已中断，请重试。";
+      return;
+    }
+    answer.textContent =
+      data.reply +
+      "　匹配 " +
+      $("output").textContent +
+      " 条。可继续补充条件或点重置。 · " +
+      data.engine;
+  } catch (error) {
+    answer.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    thread.scrollTop = thread.scrollHeight;
+  }
+});
+window.addEventListener("storage", () => {
+  if (state && tab === "saved") guard(load)();
+  else if (state) render();
+});
+loading();
+poll();

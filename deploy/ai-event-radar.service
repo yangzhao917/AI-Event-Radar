@@ -1,0 +1,34 @@
+[Unit]
+Description=AI Event Radar
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+User=event-radar
+Group=event-radar
+SupplementaryGroups=redis
+Environment=RADAR_REDIS_SOCKET=/run/redis/radar.sock
+WorkingDirectory=/opt/ai-event-radar
+Environment=RADAR_PUBLIC_FEEDS_ONLY=1
+Environment=RADAR_DATA=/var/lib/ai-event-radar
+Environment="RADAR_DATABASE_URL=dbname=ai_event_radar host=/var/run/postgresql"
+Environment=RADAR_CHROMIUM=/opt/ai-event-radar/chromium/chrome-headless-shell
+Environment=RADAR_ORIGIN=https://radar.yangzhao.tech
+Environment=RADAR_CHAT_LIMIT=400
+Environment=RADAR_REFRESH_SECONDS=120
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/ai-event-radar.env
+StateDirectory=ai-event-radar
+StateDirectoryMode=0700
+ExecStart=/opt/ai-event-radar/runtime/bin/python -m gunicorn --no-control-socket --bind 127.0.0.1:8765 --workers 1 --threads 6 --timeout 80 "scripts.webapp:create_app()"
+Restart=on-failure
+RestartSec=4
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+MemoryMax=480M
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

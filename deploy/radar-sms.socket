@@ -1,0 +1,9 @@
+[Unit]
+Description=Radar SMS verification socket
+[Socket]
+ListenStream=/run/radar-sms.sock
+SocketUser=event-radar
+SocketMode=0600
+Accept=yes
+[Install]
+WantedBy=sockets.target

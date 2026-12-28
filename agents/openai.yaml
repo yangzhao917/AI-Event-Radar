@@ -1,4 +1,4 @@
 interface:
   display_name: "AI活动雷达"
-  short_description: "查找沪杭线下 AI 活动，核对报名信息并生成微信群公告"
-  default_prompt: "用 $ai-event-radar 整理未来两周的沪杭 AI 线下活动，优先上海，列出新增和变更。"
+  short_description: "查找全国及海外 AI 活动，跨渠道去重并核验报名入口"
+  default_prompt: "用 $ai-event-radar 整理未来两周的 AI 活动，优先中国（含港澳台）。同一场只列一次，保留全部来源和报名入口，标明未核实信息。"

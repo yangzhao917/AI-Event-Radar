@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AI 活动雷达 · 近期与未来</title>
+    <link rel="icon" href="/radar.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="top">
+        <a href="/" class="brand"><img src="/radar.svg" alt="" />AI 活动雷达</a>
+        <nav>
+          <button data-tab="discover" class="active">
+            <i data-icon="calendar"></i>活动发现</button
+          ><button data-tab="saved"><i data-icon="bookmark"></i>我的收藏</button
+          ><button data-tab="history">
+            <i data-icon="layers"></i>采集历史
+          </button>
+          <button data-tab="health"><i data-icon="pulse"></i>渠道监控</button>
+          <span id="indicator" aria-hidden="true"></span>
+        </nav>
+        <div class="actions">
+          <a class="skill" href="/skill/" aria-label="安装 Agent Skill"
+            ><i data-icon="install"></i><span>安装 </span>Skill</a
+          >
+          <button id="timer"><i data-icon="clock"></i>定时采集</button
+          ><button class="solid" id="refresh">
+            <i data-icon="refresh"></i><span>立即刷新</span>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <div id="loading" role="status">正在加载活动…</div>
+      <div id="alert" role="status" hidden></div>
+      <section id="health" hidden></section>
+      <div id="history" hidden></div>
+      <div id="browse" hidden>
+        <section class="hero">
+          <div class="scope"><b></b><b></b><b></b><b></b><b></b></div>
+          <small id="stamp"></small>
+          <h1><i data-icon="stars"></i>用 AI 找活动</h1>
+          <p id="intro">
+            发现各地近期和未来的 AI 活动，优先展示中国活动，含港澳台。
+          </p>
+          <div id="thread" hidden aria-live="polite"></div>
+          <form id="chat">
+            <i data-icon="chat"></i
+            ><input
+              aria-label="AI 对话搜索"
+              maxlength="300"
+              required
+              placeholder="试试：上海周末有哪些免费的 AI 技术沙龙？"
+            /><button aria-label="发送" class="solid">
+              <i data-icon="send"></i>
+            </button>
+          </form>
+          <div id="suggest">
+            <span>快速试试</span><button>上海本周的 AI 技术活动</button
+            ><button>港澳台有哪些 AI 活动？</button
+            ><button>适合创业者的 AI 路演</button
+            ><button>近期免费的 AI 分享会</button>
+          </div>
+        </section>
+        <div id="freshness" class="note" hidden></div>
+        <div id="snapshot" hidden></div>
+        <div class="layout">
+          <aside class="panel">
+            <div class="heading">
+              <button id="filterTitle">
+                <i data-icon="sliders"></i>筛选条件</button
+              ><button id="reset"><i data-icon="reset"></i>重置</button>
+            </div>
+            <div id="filters"></div>
+          </aside>
+          <section class="panel results">
+            <div class="heading">
+              <h2>
+                <i data-icon="calendar"></i><span id="listTitle">活动列表</span>
+                <output></output>
+              </h2>
+              <label class="search"
+                ><i data-icon="search"></i
+                ><input
+                  type="search"
+                  placeholder="搜索活动标题、主办方或关键词…"
+                  aria-label="关键词"
+              /></label>
+              <select aria-label="排序">
+                <option value="">近期交流优先</option>
+                <option value="date">日期优先</option>
+                <option value="new">新增优先</option>
+                <option>技术深度</option>
+                <option>嘉宾资历</option>
+                <option>人脉价值</option>
+              </select>
+            </div>
+            <div id="chosen" hidden></div>
+            <div id="rows">正在加载活动…</div>
+            <button id="more" hidden>加载更多</button>
+          </section>
+        </div>
+      </div>
+      <footer>
+        活动信息来自公开列表，可能重复、过期或不完整。请以主办方最新报名页为准。时间均按上海时区显示。
+        <br/>本站统计匿名访问、搜索标签与活动点击，可通过浏览器的“请勿跟踪”关闭行为统计。 <a href="/admin">管理后台</a>
+      </footer>
+    </main>
+    <dialog>
+      <form id="schedule">
+        <div class="heading">
+          <h2>定时采集</h2>
+          <button type="button" id="close" aria-label="关闭">×</button>
+        </div>
+        <p id="timerInfo"></p>
+        <label><input type="checkbox" id="enabled" /> 自动采集</label>
+        <select id="interval" aria-label="采集频率">
+          <option value="5">每 5 分钟</option>
+          <option value="10">每 10 分钟</option>
+          <option value="15">每 15 分钟</option>
+          <option value="30">每 30 分钟</option>
+          <option value="60">每小时</option>
+          <option value="0">每天定时</option>
+        </select>
+        <input type="time" id="at" aria-label="每天采集时间" required />
+        <p>
+          按上海时间运行，关闭浏览器后仍会执行。任务不会重叠，服务恢复后最多补采一次。
+        </p>
+        <button class="solid" id="saveTimer">保存设置</button>
+      </form>
+    </dialog>
+  </body>
+</html>
