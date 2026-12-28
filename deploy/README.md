@@ -31,7 +31,8 @@ python3 -m venv .venv
 3. 配置域名 DNS 与 TLS 证书。安装同目录 ai-event-radar.service 到 /etc/systemd/system/，nginx.conf 到 /etc/nginx/conf.d/ai-event-radar.conf。域名变化时同步修改 RADAR_ORIGIN、Nginx Host、server_name 和证书路径。只反向代理本机 8765，保持单 worker 多线程，避免多个调度器。使用 Certbot webroot /var/www/ai-event-radar 续期并重载 Nginx。
 4. 生产库使用 PostgreSQL 16，创建与系统账号同名的非超级用户 event-radar，独立数据库 ai_event_radar 归该角色所有。撤销 PUBLIC 对该库的访问权。使用本机 Unix socket 和 peer 认证，无需调整其他数据库权限或开放网络端口。服务文件中 RADAR_DATABASE_URL 指定连接。用 pg_dump 备份该库。未配置连接时仅供本机开发使用 SQLite。
 5. 去探索通过 Playwright 和配置在 RADAR_CHROMIUM 的受信任 Chromium headless shell 加载。浏览器目录由 root 持有，服务账号只读。Ubuntu 24.04 若限制用户命名空间，用同目录 ai-event-radar.chromium 给该二进制配置独立 AppArmor 规则。保留 Chromium 沙箱，子进程只传入运行所需环境，不传入业务密钥。未配置浏览器时记录为需补查。
-6. Nginx 按 IP 对模型请求限速每分钟 12 次，允许短时突发。RADAR_CHAT_LIMIT 默认全站每天 400 次，包含失败尝试。RADAR_REFRESH_SECONDS 默认 120 秒，管理入口可略过冷却。可按使用量调整。模型费用取决于实际用量。
+6. 启动前按[Redis 与列表查询](#redis-与列表查询)配置专用缓存，并按[访问统计及短信登录](#访问统计及短信登录)安装短信服务、创建访问日志目录与文件。缺少日志目录会导致 Nginx 配置检查失败。
+7. Nginx 按 IP 对模型请求限速每分钟 12 次，允许短时突发。RADAR_CHAT_LIMIT 默认全站每天 400 次，包含失败尝试。RADAR_REFRESH_SECONDS 默认 120 秒，管理入口可略过冷却。可按使用量调整。模型费用取决于实际用量。
 
 ```sh
 sudo systemctl daemon-reload
@@ -62,7 +63,7 @@ RADAR_DATABASE_URL='dbname=ai_event_radar host=/var/run/postgresql' runtime/bin/
 
 Luma 使用 scripts/registrations.py 中配置的 4 个公开主办方日历。每 12 小时更新，按公开地点和部分城市坐标识别地区，未识别城市的场次也保留，可能遗漏未公布地址的活动。渠道监控包含历史场次，缓存复用保留订阅时间。报名链接和日历都无法代表平台全量活动。订阅缓存位于 RADAR_DATA/subscriptions，采集快照与历史仍在 PostgreSQL。
 
-[活动行直达页](https://radar.yangzhao.tech/?site=活动行)支持再叠加城市、日期和技术方向。渠道监控中的渠道名称可打开相应列表。各采集页的条数可能包含同一入口。判断实际覆盖量时，以首页筛选后的报名链接去重结果为准。刷新失败时，活动卡片会注明沿用的报名链接采集时间。
+[活动行直达页](https://radar.yangzhao.tech/?site=活动行)支持再叠加城市、日期和技术方向。渠道监控中的渠道名称可打开相应列表。各采集页的条数可能包含同一入口。判断实际覆盖量时，以首页筛选后按场次去重的结果为准。刷新失败时，活动卡片会注明沿用的报名链接采集时间。
 
 ## Agent Skill 安装页
 
