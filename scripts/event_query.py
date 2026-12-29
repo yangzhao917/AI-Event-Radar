@@ -30,9 +30,9 @@ def status_of(row):
 def collect_facets(facets, row, failed=None):
     # A row missing just one condition can supply choices only for that group.
     if failed is None or failed == "活动状态":
-        facets["status"].add(status_of(row))
+        facets["status"][status_of(row)] += 1
     if failed is None or failed == "排除推广":
-        facets["promotionFilter"].add("推广" if promoted(row["tags"]) else "非推广")
+        facets["promotionFilter"]["推广" if promoted(row["tags"]) else "非推广"] += 1
     if failed is None:
         for key, values in row["tags"].items():
             facets[key].update(values)
@@ -45,7 +45,15 @@ def promoted(tags):
 
 
 def facet_options(facets):
-    return {key: sorted(values) for key, values in facets.items() if values}
+    # Rank long lists from all eligible events, independently of the page size.
+    result = {}
+    for key, counts in facets.items():
+        if counts:
+            if key in ("area", "city", "site"):
+                result[key] = sorted(counts, key=lambda value: (-counts[value], value))
+            else:
+                result[key] = sorted(counts)
+    return result
 
 
 def query(rows, params):
@@ -121,7 +129,7 @@ def query(rows, params):
 
     found = []
     alternatives = Counter()
-    facets = defaultdict(set)
+    facets = defaultdict(Counter)
     for row in rows:
         # Only a single failed condition can be relaxed independently.
         failed = list(islice(misses(row), 2))

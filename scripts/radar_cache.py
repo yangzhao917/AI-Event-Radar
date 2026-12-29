@@ -32,11 +32,9 @@ def views(data):
     }
     rows = data["items"]
     # Discover returns only 30 cards. Build choices from the whole snapshot first.
-    values = defaultdict(set)
-    cities = Counter()
+    values = defaultdict(Counter)
     cities_by_area = defaultdict(set)
     for row in rows:
-        cities.update(row["tags"]["city"])
         for area in row["tags"].get("area", []):
             cities_by_area[area].update(row["tags"]["city"])
         collect_facets(values, row)
@@ -49,6 +47,7 @@ def views(data):
         ]
         if UNKNOWN in values[key]:
             options[key].append(UNKNOWN)
+    cities = values["city"]
     options["city"] = list(cities)
     options["site"] = sorted(values["site"])
     discover = dict(

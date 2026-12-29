@@ -83,12 +83,11 @@ let state,
   topics = [],
   expandTopics = false,
   periodView = "全部",
-  expandedCities = false,
-  expandedAreas = false,
+  expandedSites = false,
   pageSize = 30,
   exclude = false,
   chatVersion = 0;
-const keyword = $("input[type=search]"),
+const keyword = $(".results input[type=search]"),
   sort = $("select"),
   thread = $("#thread");
 const favorites = () =>
@@ -136,8 +135,7 @@ function clearConditions() {
   cancelKeywordSearch();
   filters = {};
   periodView = "全部";
-  expandedCities = false;
-  expandedAreas = false;
+  expandedSites = false;
   dates = ["", ""];
   dateShortcut = "all";
   topics = [];
@@ -267,6 +265,82 @@ function linkedOptions(name, pairs) {
     );
   return null;
 }
+const supportsPopover = "showPopover" in HTMLElement.prototype;
+const rankedFilters = new Set(["area", "city", "site"]);
+const broadAreas = new Set(["中国（含港澳台）", "港澳台", "海外"]);
+
+function optionSearch(label, buttons) {
+  const field = node("label", "", "option-search");
+  const input = node("input");
+  input.type = "search";
+  input.placeholder = "搜索" + label;
+  input.setAttribute("aria-label", input.placeholder);
+  field.append(icon("search"), input);
+  const empty = node("span", "没有匹配的" + label, "note");
+  empty.hidden = true;
+  const options = [...buttons.children];
+  input.oninput = () => {
+    const term = input.value.trim().toLowerCase();
+    for (const button of options)
+      button.hidden = !!term && !button.textContent.toLowerCase().includes(term);
+    empty.hidden = options.some((button) => !button.hidden);
+  };
+  buttons.append(empty);
+  return field;
+}
+
+function positionLocationMenu(menu) {
+  const rect = menu.previousElementSibling.getBoundingClientRect();
+  const below = innerHeight - rect.bottom;
+  const above = below < 300 && rect.top > below;
+  const width = Math.min(innerWidth - 24, Math.max(rect.width, 282));
+  Object.assign(menu.style, {
+    width: width + "px",
+    left: Math.max(12, rect.right - width) + "px",
+    maxHeight: Math.max(150, (above ? rect.top : below) - 16) + "px",
+    top: above ? "auto" : rect.bottom + 5 + "px",
+    bottom: above ? innerHeight - rect.top + 5 + "px" : "auto",
+  });
+}
+function repositionLocationMenu(event) {
+  if (!supportsPopover) return;
+  const menu = document.querySelector(".location-menu:popover-open");
+  if (!menu || (event.target instanceof Node && menu.contains(event.target))) return;
+  positionLocationMenu(menu);
+}
+window.addEventListener("resize", repositionLocationMenu);
+document.addEventListener("scroll", repositionLocationMenu, true);
+
+function locationDropdown(block, name, title, buttons) {
+  const labels = selectedLabels(name, filters[name] || []);
+  const summary = labels.join("、") || "全部";
+  const trigger = node("button", "", "location-trigger");
+  trigger.append(node("span", summary));
+  trigger.title = summary;
+  trigger.setAttribute("aria-label", "选择" + title + "，" + summary);
+  trigger.classList.toggle("filtered", !!labels.length);
+  const menu = node("div", "", "location-menu");
+  menu.id = "location-" + name;
+  menu.popover = "auto";
+  trigger.popoverTargetElement = menu;
+  const search = optionSearch(title, buttons);
+  const done = node("button", "完成", "location-done");
+  done.onclick = () => menu.hidePopover();
+  const toolbar = node("div", "", "location-toolbar");
+  toolbar.append(search, done);
+  menu.append(toolbar, buttons);
+  menu.onbeforetoggle = (e) => {
+    if (e.newState === "open") positionLocationMenu(menu);
+    else {
+      const input = search.querySelector("input");
+      input.value = "";
+      input.oninput();
+      buttons.scrollTop = 0;
+    }
+  };
+  block.append(trigger, menu);
+}
+
 function filterPanel(facets) {
   const scroll = $("#filters").scrollTop,
     open = $("#filters details")?.open;
@@ -274,6 +348,10 @@ function filterPanel(facets) {
   const panel = $("#filters");
   const localRows = tab === "saved" || snapshot ? source() : null;
   const pairs = locationPairs(localRows);
+  const activeMenu = supportsPopover ? panel.querySelector(".location-menu:popover-open") : null;
+  const searchTerm = activeMenu?.querySelector("input").value;
+  const listScroll = activeMenu?.querySelector(".switches").scrollTop;
+  const focusedLabel = document.activeElement.getAttribute("aria-label");
   panel.replaceChildren();
   const more = node("details");
   more.append(node("summary", "人工评级"));
@@ -301,15 +379,15 @@ function filterPanel(facets) {
     "format",
     "area",
     "city",
-    "site",
-    "tech",
-    "business",
-    "kind",
     "fee",
-    "access",
     "day",
     "period",
+    "kind",
+    "tech",
+    "business",
+    "access",
     "value",
+    "site",
     ...Object.keys(state.ratings),
   ]) {
     if (!state.labels[name]) continue;
@@ -319,22 +397,16 @@ function filterPanel(facets) {
     const available = new Set([...(facets[name] || []), ...choices]);
     if (["area", "city"].includes(name))
       for (const value of remoteLocations) available.delete(value);
-    const ordered = new Set([...(state.options[name] || []), ...available]);
+    const ranked = rankedFilters.has(name);
+    const ordered = ranked ? available : new Set([...(state.options[name] || []), ...available]);
     const options = [...ordered].filter(
       (v) => available.has(v) && filterLabel(name, v) !== "其他",
     );
     const other = [...available].filter((v) => filterLabel(name, v) === "其他");
-    const visibleCount = name === "area" ? 7 : 9;
-    if (name === "city") {
-      const counts = new Map(localRows ? [] : Object.entries(state.cityCounts || {}));
-      if (localRows)
-        for (const item of localRows)
-          for (const city of item.tags.city)
-            counts.set(city, (counts.get(city) || 0) + 1);
-      options.sort(
-        (a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b, "zh-CN"),
-      );
-    }
+    const heading = node("div", "", "filter-heading");
+    const title = state.labels[name].replace("活动价值线索", "活动价值");
+    heading.append(node("strong", title));
+    block.append(heading);
     const addChoice = (option, values = [option]) => {
       const button = node("button", option || "全部");
       const selected = option
@@ -359,40 +431,36 @@ function filterPanel(facets) {
       };
       buttons.append(button);
     };
-    if (["format", "area", "city", "fee", "day", "period", "site"].includes(name))
-      addChoice("");
-    for (const [index, option] of options.entries()) {
-      if (
-        !["area", "city"].includes(name) ||
-        (name === "city" ? expandedCities : expandedAreas) ||
-        index < visibleCount ||
-        choices.includes(option)
-      )
-        addChoice(option);
-    }
-    if (["area", "city"].includes(name) && options.length > visibleCount) {
-      const expanded = name === "city" ? expandedCities : expandedAreas;
-      const label = state.labels[name];
-      const toggle = node(
-        "button",
-        expanded ? "收起" + label : "更多" + label + "（" + options.length + "）",
-      );
-      toggle.setAttribute("aria-expanded", expanded);
-      toggle.onclick = () => {
-        if (name === "city") expandedCities = !expanded;
-        else expandedAreas = !expanded;
-        syncSearchUrl();
-        filterPanel(facets);
-      };
-      buttons.append(toggle);
-    }
+    addChoice("");
+    const broad = name === "area" ? options.filter((v) => broadAreas.has(v)) : [];
+    const specific = options.filter((v) => !broad.includes(v));
+    const locationFilter = name === "area" || name === "city";
+    const collapsible = name === "site" && options.length > 4;
+    const visible = collapsible && !expandedSites ? specific.slice(0, 4) : specific;
+    for (const option of new Set([...visible, ...broad, ...choices]))
+      if (options.includes(option)) addChoice(option);
     if (other.length) addChoice("其他", other);
-    block.append(
-      node("strong", state.labels[name].replace("活动价值线索", "活动价值")),
-      buttons,
-    );
+    if (locationFilter && supportsPopover) {
+      locationDropdown(block, name, title, buttons);
+    } else {
+      if (collapsible) {
+        block.classList.add("ranked-filter");
+        const toggle = node("button", expandedSites ? "收起" : "更多（" + options.length + "）", "filter-toggle");
+        toggle.setAttribute("aria-label", expandedSites ? "收起来源" : "更多来源");
+        toggle.setAttribute("aria-expanded", expandedSites);
+        toggle.onclick = () => {
+          expandedSites = !expandedSites;
+          syncSearchUrl();
+          filterPanel(facets);
+          panel.querySelector(".filter-toggle")?.focus({ preventScroll: true });
+        };
+        heading.append(toggle);
+        if (expandedSites) block.append(optionSearch(title, buttons));
+      }
+      block.append(buttons);
+    }
     if (available.size) (name in state.ratings ? more : panel).append(block);
-    if (name === "period") {
+    if (name === "fee") {
       const range = node("div", "", "group"),
         fields = node("div", "", "switches");
       range.append(node("strong", "开场日期"), fields);
@@ -436,6 +504,18 @@ function filterPanel(facets) {
   );
   more.open = !!open;
   panel.scrollTop = scroll;
+  // A selection refreshes all facets. Keep the open list usable for multi-select.
+  const menu = activeMenu && document.getElementById(activeMenu.id);
+  if (menu) {
+    const input = menu.querySelector("input");
+    input.value = searchTerm;
+    input.oninput();
+    menu.showPopover();
+    const list = menu.querySelector(".switches");
+    list.scrollTop = listScroll;
+    const focused = [...list.children].find((b) => b.getAttribute("aria-label") === focusedLabel);
+    (focused || input).focus({ preventScroll: true });
+  }
 }
 // New links store only user labels. Legacy topic= links and literal queries
 // already contain exact search terms, so never broaden those on restore.
@@ -496,18 +576,16 @@ function syncSearchUrl() {
   if (
     url !== location.pathname + location.search + location.hash ||
     previous?.pageSize !== pageSize ||
-    previous?.expandedAreas !== expandedAreas ||
-    previous?.expandedCities !== expandedCities
+    previous?.expandedSites !== expandedSites
   )
-    history.replaceState({ pageSize, expandedAreas, expandedCities }, "", url);
+    history.replaceState({ pageSize, expandedSites }, "", url);
 }
 function restoreSearch() {
   const view = history.state;
   if (Number.isInteger(view?.pageSize) && view.pageSize >= 30 &&
       view.pageSize <= 50000 && view.pageSize % 30 === 0)
     pageSize = view.pageSize;
-  expandedAreas = view?.expandedAreas === true;
-  expandedCities = view?.expandedCities === true;
+  expandedSites = view?.expandedSites === true;
   const params = new URLSearchParams(location.search);
   const text = new URLSearchParams(location.hash.slice(1));
   const localRows = tab === "saved" || snapshot ? source() : [];
@@ -615,8 +693,8 @@ function results() {
   const active = Object.entries(filters).filter(([, values]) => values.length);
   const facets = {};
   function include(key, values) {
-    const options = (facets[key] ??= new Set());
-    for (const value of values) options.add(value);
+    const counts = (facets[key] ??= new Map());
+    for (const value of values) counts.set(value, (counts.get(value) || 0) + 1);
   }
   const rows = source().filter((item) => {
     if (
@@ -666,7 +744,12 @@ function results() {
     );
   return {
     rows,
-    facets: Object.fromEntries(Object.entries(facets).map(([k, v]) => [k, [...v]])),
+    facets: Object.fromEntries(Object.entries(facets).map(([key, counts]) => {
+      const values = [...counts.keys()];
+      if (rankedFilters.has(key))
+        values.sort((a, b) => counts.get(b) - counts.get(a) || (a < b ? -1 : a > b ? 1 : 0));
+      return [key, values];
+    })),
   };
 }
 function eventCard(item, saved) {

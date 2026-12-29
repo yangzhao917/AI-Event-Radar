@@ -109,6 +109,19 @@ class RadarViews(unittest.TestCase):
         self.assertEqual(set(empty["facets"]["fee"]), {"免费", "收费"})
         self.assertEqual(empty["facets"]["area"], ["江苏"])
 
+    def test_location_and_source_rank_follow_eligible_rows(self):
+        rows = self.data["items"]
+        for i, row in enumerate(rows):
+            city, area, site = ("武汉", "湖北", "乙") if i >= 30 else ("上海", "上海", "甲")
+            row["tags"].update(city=[city], area=[area], site=[site])
+            if 0 < i < 30:
+                row["tags"]["fee"] = ["收费"]
+        initial = views(self.data)["discover"]["facets"]
+        filtered = query(rows, dict(limit=1, filters=dict(fee=["免费"])))["facets"]
+        for key, values in (("area", ["上海", "湖北"]), ("city", ["上海", "武汉"]), ("site", ["甲", "乙"])):
+            self.assertEqual(initial[key], values)
+            self.assertEqual(filtered[key], values[::-1])
+
     def test_search_status_and_promotion_limit_facets(self):
         rows = [listing(i) for i in range(5)]
         for i, row in enumerate(rows):

@@ -215,7 +215,8 @@ def run(browser):
     page.close()
     rows.pop()
 
-    # Expanded groups and pagination belong to a history entry, not a link.
+    # The synthetic regions must be valid when restoring the selected URL.
+    data["options"]["area"] = AREAS + [f"地区{i}" for i in range(12)]
     for i in range(90):
         tags = dict(rows[0]["tags"], area=[f"地区{i % 12}"], city=[f"城市{i % 15}"])
         rows.append(dict(rows[0], tags=tags, url=f"https://example.org/{i}"))
@@ -225,27 +226,40 @@ def run(browser):
         page.locator("#more").click()
         expect(page.locator("#rows article")).to_have_count(count)
     for group in ("地区", "城市"):
-        page.get_by_role("button", name="更多" + group).click()
+        page.get_by_role("button", name="选择" + group).click()
+        search = page.get_by_label("搜索" + group)
+        search.fill("找不到")
+        expect(page.get_by_text("没有匹配的" + group)).to_be_visible()
+        search.fill(group + "11")
+        expect(page.get_by_label(group + " " + group + "11", exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+        expect(search).not_to_be_visible()
     expect(page.locator("#rows article")).to_have_count(90)
-    for _ in range(2):
-        page.reload()
-        expect(page.locator("#rows article")).to_have_count(90)
-        for group in ("地区", "城市"):
-            expect(page.get_by_role("button", name="收起" + group)).to_be_visible()
+    page.reload()
+    expect(page.locator("#rows article")).to_have_count(90)
     assert page.url == url
     shared = open_page(url, 1280)
     expect(shared.locator("#rows article")).to_have_count(30)
-    expect(shared.get_by_role("button", name="更多地区")).to_be_visible()
     shared.close()
-    page.get_by_role("button", name="收起地区").click()
+    page.get_by_role("button", name="选择地区").click()
+    page.get_by_label("搜索地区").fill("地区11")
+    page.get_by_label("地区 地区11", exact=True).click()
+    expect(page.locator("output")).to_have_text("7")
+    expect(page.get_by_label("搜索地区")).to_have_value("地区11")
+    page.get_by_label("搜索地区").fill("地区10")
+    page.get_by_label("地区 地区10", exact=True).click()
+    expect(page.locator("output")).to_have_text("14")
+    page.get_by_role("button", name="完成").click()
     page.reload()
-    expect(page.get_by_role("button", name="更多地区")).to_be_visible()
-    expect(page.get_by_role("button", name="收起城市")).to_be_visible()
+    expect(page.locator("output")).to_have_text("14")
+    expect(page.get_by_role("button", name="选择地区")).to_contain_text("地区11、地区10")
+    page.get_by_role("button", name="选择城市").click()
+    expect(page.locator("#location-city .switches button")).to_have_count(11)
+    page.get_by_role("button", name="完成").click()
     page.locator("#reset").click()
     expect(page.locator("#rows article")).to_have_count(30)
-    page.reload()
-    expect(page.get_by_role("button", name="更多城市")).to_be_visible()
-    expect(page.locator("#rows article")).to_have_count(30)
+    expect(page.get_by_role("button", name="选择地区")).to_have_text("全部")
     page.close()
     assert not errors, errors
 
