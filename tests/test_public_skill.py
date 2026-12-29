@@ -58,7 +58,7 @@ class PublicSkillTests(unittest.TestCase):
         snapshot = dict(
             today="2026-12-29",
             activeChecked="test",
-            labels=dict(area="", city="", fee=""),
+            labels=dict(area="", city="", fee="", format="", period=""),
             citiesByArea={"湖北": ["武汉", "襄阳"], "江苏": ["南京"]},
             topicGroups=[["人工智能安全", "AI Safety"], ["灵巧手", "机器人灵巧手"]],
         )
@@ -93,6 +93,26 @@ class PublicSkillTests(unittest.TestCase):
         _, r, _ = self.search(c, city=["南京"], window="nextWeek")
         self.assertNotIn("area", r["body"]["filters"])
         self.assertEqual(r["body"]["dates"], ["2027-01-04", "2027-01-10"])
+
+    def test_location_scope_and_followup(self):
+        c, _, _ = self.search(city=["武汉"], fee=["免费"])
+        c, r, link = self.search(c, area=["全国"])
+        self.assertEqual(r["body"]["filters"], dict(area=["中国大陆", "港澳台"], fee=["免费"]))
+        self.assertEqual(parse_qs(urlsplit(link).query)["area"], ["中国大陆", "港澳台"])
+        c, r, _ = self.search(c, area=["湖北"], city=["武汉"])
+        _, r, _ = self.search(c, area=[])
+        self.assertEqual(r["body"]["filters"], dict(city=["武汉"], fee=["免费"]))
+
+    def test_status_format_and_time(self):
+        c, _, _ = self.search(window="week", status="未结束", format=["线上"], period=["晚上"])
+        c, r, link = self.search(c, format=["线下"])
+        self.assertEqual(r["body"]["period"], "进行中")
+        self.assertEqual(r["body"]["dates"], ["2026-12-29", "2027-01-03"])
+        self.assertEqual(r["body"]["filters"], dict(format=["线下"], period=["晚上"]))
+        self.assertEqual(parse_qs(urlsplit(link).query)["status"], ["进行中"])
+        _, r, _ = self.search(c, status="近30天已结束", format=[])
+        self.assertEqual(r["body"]["period"], "已结束")
+        self.assertNotIn("format", r["body"]["filters"])
 
     def test_subject_link_and_literal(self):
         names = ["AI Safety", "灵巧手", "RAG"]

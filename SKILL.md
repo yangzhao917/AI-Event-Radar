@@ -2,7 +2,7 @@
 name: ai-event-radar
 description: 通过 AI 活动雷达查找近期和未来的 AI 活动，优先中国（含港澳台）。用于组合筛选、跨渠道去重统计、检查采集覆盖、核验报名入口、比较场次变化，以及生成勾选清单、活动周报和微信群公告草稿。
 metadata:
-  version: "1.0.2"
+  version: "1.0.3"
   author: "Yang Zhao"
   homepage: "https://bonjour.bio/yangzhao"
   attribution: "Made by Yang Zhao"
@@ -19,7 +19,7 @@ metadata:
 ## 选择流程
 
 - 普通查询按[在线查询规则和 Python 示例](skill-install/public/SKILL.md#查询)使用网页同一套只读接口。先取 `GET /api/state?view=discover`，再向 `POST /api/events` 提交公开筛选条件。不要上传原始对话或调用收费的 AI 对话接口。按服务端排序和总数输出，附可复现的筛选链接。
-- 日期按上海时间，默认不限日期、状态全部、最新开场优先。只推荐可参加的活动时选未结束并核验报名状态。省市分开保留，追问只改指定条件。泛指 AI 不加标签，具体主题只展示用户原词，交给服务端扩展。详见[参数说明](references/usage.md#线上查询与统计)。
+- 日期按上海时间，默认不限日期、状态全部、最新开场优先。活动状态用「全部、进行中、已结束」。「进行中」包括尚未开场的活动，报名资格另核。线上、线下用活动形式，混合活动两种形式都可查到。城市只用具体城市名，省份及中国大陆、港澳台、海外用地区条件。「中国」和「全国」覆盖中国大陆和港澳台。追问只改指定条件。泛指 AI 不加标签，具体主题只展示用户原词，交给服务端扩展。详见[参数说明](references/usage.md#线上查询与统计)。
 - 统计、日报及渠道覆盖用同一批 [公开快照](https://radar.yangzhao.tech/api/state)，核对[渠道监控](https://radar.yangzhao.tech/#health)。服务不可用时说明缺口，可用已有快照并注明日期。不要自行启动本地采集、导入线上库或调整定时任务。收藏仅保存在当前浏览器。离线查询见[筛选手册](references/usage.md#多维组合筛选)。
 - 查数量时按[统计口径](references/usage.md#线上查询与统计)区分未结束场次、渠道覆盖和历史记录。同一场活动只列一次，保留全部来源和报名入口。分论坛、不同期和不同场次分别列出。
 - 准备公告前按[核验清单](references/verify.md)逐项核实，另存 current.json。不要从宣传文案推定嘉宾质量或把候选直接写入公告。

@@ -2,7 +2,7 @@
 name: ai-event-radar
 description: 通过 AI 活动雷达查询近期和未来的 AI 活动，优先中国（含港澳台）。用于按城市、日期、技术、商业方向、活动类型、参与门槛和价值筛选，查询报名入口、跨渠道去重统计、检查渠道覆盖、整理活动周报与公告草稿。
 metadata:
-  version: "1.0.2"
+  version: "1.0.3"
   author: "Yang Zhao"
   homepage: "https://bonjour.bio/yangzhao"
   attribution: "Made by Yang Zhao"
@@ -31,9 +31,10 @@ sed -n '/^# radar-update-start$/,/^# radar-update-end$/p' "$skill" | python3 -I 
 
 ### 理解条件
 
-- 默认查全部收录场次，含近 30 天已结束活动，按开场日期和时间从新到旧排列。只推荐能参加的活动时选“未结束”，另核报名资格。不要把中国优先变成地区限制。未指定时间时不限日期。
+- 默认查全部收录场次，含近 30 天已结束活动，按开场日期和时间从新到旧排列。只推荐能参加的活动时选“进行中”，它包括尚未开场和已经开场但未结束的活动，报名资格另核。不要把中国优先变成地区限制。未指定时间时不限日期。
 - 以服务端 `today` 为准，日期为闭区间。本周从今天至周日，下周为下个周一至周日，本月从今天至月底。只说周末用 `day=["周末"]`，本周末再限定本周。未来 N 天含今天，近 N 天从今天向前回溯。日期范围内排除未知日期。
-- 省份用 `area`，城市用 `city`。说湖北就查全省，明确说湖北武汉则保留两项。多轮只改指定条件，取消日期用 `window="all"`，取消城市用 `city=[]`。切换到其他省份时清除不兼容的旧城市。明确重新搜索时从空条件开始。不要因零结果自动放宽条件。
+- 城市下拉只列具体城市。省份及大范围用 `area`，城市用 `city`。「中国」「全国」「国内」用 `area=["中国大陆","港澳台"]`。中国大陆、港澳台、海外各自独立。说湖北就查全省，明确说湖北武汉则保留两项。多轮只改指定条件，取消日期用 `window="all"`，取消城市用 `city=[]`。切换地区或省份时清空旧城市，明确要求保留城市则一并传入。仅取消地区用 `area=[]`，保留城市。切换到其他地区的城市时清除不兼容的旧地区。明确重新搜索时从空条件开始。不要因零结果自动放宽条件。
+- 线上和线下用 `format=["线上"]` 或 `format=["线下"]`，不能当作城市、地区或关键词。切换形式保留日期、状态和其他条件。不限形式用 `format=[]`。混合活动可从任一形式查到，选择两种形式表示并集。只看混合活动时需逐条核对两种标签，不能将并集总数当作混合活动数量。
 - 泛称 AI、人工智能不添加技术标签或关键词。明确技术或商业分类用 `tech`、`business`，例如大模型或智能体用 `tech=["大模型","Agent"]`，不再把整句当必含关键词。AI 技术沙龙用 `kind=["沙龙"]`。同组多选满足任一项，跨组同时满足。
 - 具体主题用 `topics`，按用户顺序保留首次写法，重复同义词只留一个。最多 12 个主题，每个最多 4 个检索词，由服务端扩展，命中任一即可。只展示原始主题。删除一个主题时从列表移除它，再提交剩余主题。仅按原词匹配时设 `literal=True`。搜索框 `keyword` 的多个词需全部命中。不要自行发明近义词。超出上限时分批查询并去重，说明每个分享链接的范围。
 - 用 `labels`、`options` 识别取值，`facets` 查看其他条件下可选项，`alternatives` 查看零结果时的放宽建议。界面的“其他”对应实际标签，例如“未标明”或“其他地区”，不视为免费或免审核。按 `total` 报总数，`items` 只是当前返回窗口。沿用服务端排序，不自行重排。
@@ -83,13 +84,21 @@ def search(previous=None, **changes):
         c.pop("window", None)
     if "window" in changes:
         c.pop("dates", None)
-    if c.get("area") and c.get("city") and ("area" in changes) != ("city" in changes):
+    if c.get("area"):
+        scopes = {"中国", "全国", "国内", "中国（含港澳台）"}
+        c["area"] = list(dict.fromkeys(
+            v for name in c["area"]
+            for v in (["中国大陆", "港澳台"] if name in scopes else [name])
+        ))
+        if "area" in changes and "city" not in changes:
+            c.pop("city", None)
+    if "status" in c:
+        c["status"] = {"未结束": "进行中", "近30天已结束": "已结束"}.get(c["status"], c["status"])
+    if c.get("area") and c.get("city") and "city" in changes and "area" not in changes:
         pairs = state.get("citiesByArea", {})
         allowed = {v for a in c["area"] for v in pairs.get(a, [])}
-        if "city" in changes and not set(c["city"]) <= allowed:
+        if not set(c["city"]) <= allowed:
             c.pop("area")
-        elif "area" in changes:
-            c["city"] = [v for v in c["city"] if v in allowed]
     filters = {k: c[k] for k in state["labels"] if c.get(k)}
     window = c.get("window", "all")
     dates = list(map(str, c.get("dates", windows[window])))
@@ -134,7 +143,9 @@ for row in result["items"][:10]:
           row.get("venue"), row["url"], row.get("sources") or row.get("signupSources"))
 ```
 
-追问时沿用上次返回的条件字典，例如 `conditions, result, link = search(conditions, city=[])`。取消日期可用 `search(conditions, window="all")`。活动状态用 `status`（全部、未结束、近30天已结束），开场时段用 `period`（白天、晚上）。`exclude=True` 排除推广。用户要求新增优先用 `sort="new"`。分享链接把普通条件放在查询串，主题用重复的 `#subject=…&subject=…`，原词用 `topic`，搜索框用 `q`。日期链接保留具体起止日。多个对照请求要核对 `active` 和 `today`，批次变化时重新查询后再比较。
+例如查本周进行中的线上活动，用 `search(window="week", status="进行中", format=["线上"])`。追问「改成线下」用 `search(conditions, format=["线下"])`。
+
+追问时沿用上次返回的条件字典，例如 `conditions, result, link = search(conditions, city=[])`。取消日期可用 `search(conditions, window="all")`。活动状态用 `status`（全部、进行中、已结束），开场时段用 `period`（白天、晚上）。`exclude=True` 排除推广。用户要求新增优先用 `sort="new"`。分享链接把普通条件放在查询串，主题用重复的 `#subject=…&subject=…`，原词用 `topic`，搜索框用 `q`。日期链接保留具体起止日。多个对照请求要核对 `active` 和 `today`，批次变化时重新查询后再比较。
 
 ## 核验与统计
 
