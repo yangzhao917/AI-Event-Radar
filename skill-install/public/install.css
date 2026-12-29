@@ -89,6 +89,10 @@ small {
 footer {
   font-size: 14px;
 }
+footer .icp {
+  flex-basis: 100%;
+  text-align: center;
+}
 @media (max-width: 440px) {
   button {
     width: 100%;
