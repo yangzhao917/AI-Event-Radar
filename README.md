@@ -52,12 +52,15 @@ AI 活动雷达把多个平台的公开活动整理到一张列表里。你可�
 | --- | --- |
 | [AIEventNow](https://aieventnow.com/) | 活动索引、公开日历和详情页中的报名链接 |
 | [魔搭社区 ModelScope](https://modelscope.cn/events) | 每小时同步公开竞赛和开发者活动，保留活动详情、报名截止时间和可用的报名链接 |
+| [Kaggle](https://www.kaggle.com/competitions) | 每小时同步公开竞赛、入门练习赛和社区赛，含黑客松 |
 | [联谱](https://lianpu.com/) | 分批更新公开列表，补查报名区的链接和二维码 |
 | [WaytoAGI](https://events.waytoagi.com/) | 公开活动数据 |
 | [AI Builder Lab](https://ai.builderlab.cn/) | 公开活动数据 |
 | [去探索](https://qutansuo.cn/discover) | 在服务器的浏览器沙箱中加载并翻页 |
 | [活动行](https://radar.yangzhao.tech/?site=活动行) | 从公开来源提取活动行报名入口，已停用受限的搜索页 |
 | [Luma](https://radar.yangzhao.tech/?site=Luma) | 订阅指定主办方的公开日历，已停用 Discover 入口 |
+
+[查看 Kaggle 竞赛](https://radar.yangzhao.tech/?site=Kaggle)。按线上活动收录，点击标题进入官方竞赛页。日期筛选按开赛时间计算，提交截止与报名截止分开显示。长期开放的练习赛可在「不限日期」下查找。
 
 [查看魔搭社区活动](https://radar.yangzhao.tech/?site=魔搭社区)。报名截止与开场时间分开显示。没有明确日程时，开场日期显示「待核实」，不会用报名截止日代替。仅提供小程序或站内报名的活动，请从活动标题进入魔搭原文。
 

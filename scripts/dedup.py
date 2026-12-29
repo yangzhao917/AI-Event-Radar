@@ -123,6 +123,9 @@ def candidates(rows):
         features = {i: evidence(rows[i]) for i in ids}
         descriptions = {i: norm(rows[i]["text"][:110]) for i in ids}
         for i, j in combinations(ids, 2):
+            # Different Kaggle URLs identify distinct contests, even for shared titles.
+            if rows[i]["tags"]["site"][0] == rows[j]["tags"]["site"][0] == "Kaggle":
+                continue
             a, b = features[i], features[j]
             verdict = compare(a, b, (descriptions[i], descriptions[j]))
             if not verdict:
@@ -276,7 +279,7 @@ def combine(items):
         for key, values in row["tags"].items():
             tags[key].extend(values)
         evidence_map.update(row.get("evidence", {}))
-        for key in ("title", "venue", "organizer", "registrationDeadline"):
+        for key in ("title", "venue", "organizer", "registrationDeadline", "kaggleEntryDeadline"):
             if not result.get(key) and row.get(key):
                 result[key] = row[key]
         sources[row["url"]] = dict(name=row["tags"]["site"][0], url=row["url"])

@@ -820,7 +820,12 @@ function eventCard(item, saved) {
     part.append(icon(name), " " + text);
     meta.append(part);
   }
-  if (item.date)
+  if (item.tags.site.includes("Kaggle") && item.start) {
+    detail("clock", "开赛 " + fmt(item.start));
+    if (item.kaggleEntryDeadline)
+      detail("clock", "Kaggle 报名截止 " + fmt(item.kaggleEntryDeadline));
+    if (item.end) detail("clock", "提交截止 " + fmt(item.end));
+  } else if (item.date)
     detail("clock", [item.date, item.time].filter(Boolean).join(" "));
   if (item.registrationDeadline)
     detail("clock", "魔搭报名截止 " + fmt(item.registrationDeadline));

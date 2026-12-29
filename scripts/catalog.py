@@ -34,6 +34,9 @@ def enrich(row, checked):
             time=start.strftime("%H:%M–")
             + end.strftime("%H:%M" if start.date() == end.date() else "%m/%d %H:%M"),
         )
+    elif row.get("start") and row.get("site") == "Kaggle":
+        start = local(row["start"])
+        item.update(date=start.date().isoformat(), time=start.strftime("%H:%M"))
     elif row.get("end"):
         item["end"] = local(row["end"]).isoformat()
     if row.get("publicSignup"):
@@ -50,6 +53,7 @@ def enrich(row, checked):
             key: row[key]
             for key in (
                 "registrationDeadline",
+                "kaggleEntryDeadline",
                 "sourceEnded",
                 "via",
                 "sourceUrl",
@@ -69,6 +73,8 @@ def expired(item, current):
         return True
     if item.get("end"):
         return local(item["end"]) <= current
+    if "Kaggle" in item.get("tags", {}).get("site", []):
+        return False  # An open-ended competition does not end on its launch day.
     if not item.get("date"):
         return False
     start = date.fromisoformat(item["date"])

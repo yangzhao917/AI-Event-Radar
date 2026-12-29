@@ -19,10 +19,13 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
 if __package__:
-    from . import global_events as wide, modelscope_events as modelscope
+    from . import global_events as wide
+    from . import kaggle_events as kaggle
+    from . import modelscope_events as modelscope
     from .registrations import EXTRA, PARTNERS, fetch_public, supplements
 else:
     import global_events as wide
+    import kaggle_events as kaggle
     import modelscope_events as modelscope
     from registrations import EXTRA, PARTNERS, fetch_public, supplements
 
@@ -35,6 +38,13 @@ SITES = {
     "Luma": ("https://luma.com/discover", None),
     "WaytoAGI": ("https://events.waytoagi.com/", "/events/"),
     modelscope.SITE: (modelscope.URL, "/events/"),
+    kaggle.SITE: (kaggle.URL, "/competitions/"),
+}
+
+
+COMPETITION_LISTS = {
+    modelscope.SITE: ("modelscope", modelscope.collect),
+    kaggle.SITE: ("kaggle", kaggle.collect),
 }
 
 
@@ -169,7 +179,8 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def read(url):
-    with build_opener(NoRedirect()).open(Request(url), timeout=30) as response:
+    request = url if isinstance(url, Request) else Request(url)
+    with build_opener(NoRedirect()).open(request, timeout=30) as response:
         body = response.read(5000001)
         if len(body) > 5000000 or (
             response.getheader("Content-Length")
@@ -277,25 +288,27 @@ def scan_site(site, fetch, render):
             )
             folder.mkdir(parents=True, exist_ok=True)
             schedule = {}
-            if site == modelscope.SITE:
+            if site in COMPETITION_LISTS:
+                cache_name, collect = COMPETITION_LISTS[site]
+
                 def load_page(link):
                     return fetch_page(link, fetch, result)
 
-                def load_modelscope():
-                    return json.dumps(modelscope.collect(load_page), ensure_ascii=False)
+                def load_competitions():
+                    return json.dumps(collect(load_page), ensure_ascii=False)
 
                 if fetch is read:
-                    key = "modelscope.json"
-                    payload = wide.cached_file(folder, key, 3600, load_modelscope)
+                    key = cache_name + ".json"
+                    payload = wide.cached_file(folder, key, 3600, load_competitions)
                     result["checked"] = datetime.fromtimestamp(
                         (folder / key).stat().st_mtime, wide.TZ
                     ).isoformat(timespec="seconds")
                 else:
-                    payload = load_modelscope()
+                    payload = load_competitions()
                 snapshot = json.loads(payload)
                 schedule = snapshot["rows"]
                 result["manual"] = (
-                    f"公开竞赛和活动共 {snapshot['pages']} 页、{snapshot['total']} 条，每小时同步"
+                    f"读取公开列表 {snapshot['pages']} 页、{snapshot['total']} 条，每小时同步"
                 )
                 html = ""
             elif url == wide.FEED and fetch is read:
@@ -342,14 +355,14 @@ def scan_site(site, fetch, render):
                     result["manual"] = f"全站 {last} 页，首页每轮更新，后续分页错峰同步"
             elif site in ("AI Builder Lab", "WaytoAGI"):
                 schedule = wide.payload_rows(site, html, fetch, folder)
-            if schedule or site == modelscope.SITE:
+            if schedule or site in COMPETITION_LISTS:
                 labels = {link: raw["text"] for link, raw in schedule.items()}
             else:
                 labels = parse_page(site, url, prefix, html, render, schedule)
             if site == "去探索" and not labels and not render:
                 result["manual"] = "动态列表，需用浏览器补查精选和最新发布"
                 continue
-            if not labels and site != modelscope.SITE:
+            if not labels and site not in COMPETITION_LISTS:
                 raise ValueError("未解析到列表，不能推断为零场")
             if site == "去探索" and not render:
                 result["manual"] = "浏览器补查精选和最新发布"
