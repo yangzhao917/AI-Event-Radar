@@ -1,5 +1,7 @@
 # AI 活动雷达
 
+[Made by Yang Zhao](https://bonjour.bio/yangzhao)
+
 [打开活动雷达](https://radar.yangzhao.tech/) · [安装 Agent Skill](https://radar.yangzhao.tech/skill/) · [管理后台](https://radar.yangzhao.tech/admin) · [部署与维护](deploy/README.md)
 
 AI 活动雷达把多个平台的公开活动整理到一张列表里。你可以用自然语言找活动，按城市、日期和报名条件缩小范围，再从同一张活动卡片查看各平台原文和报名入口。
