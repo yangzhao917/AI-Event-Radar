@@ -116,6 +116,8 @@ AI 活动雷达把多个平台的公开活动整理到一张列表里。你可�
 
 通过[安装页](https://radar.yangzhao.tech/skill/)复制安装指令，或下载 ZIP。在线版 [Agent Skill](skill-install/public/SKILL.md) 使用网页的只读筛选接口查询活动，支持多主题、连续追问及分享链接。统计时读取[公开快照](https://radar.yangzhao.tech/api/state)，无需配置模型密钥或在本地采集。
 
+Skill 1.0.4 支持 9 个活动来源及常用别名。试试「Kaggle 进行中的竞赛」→「换成 ModelScope」→「只看黑客松」。第二轮会查魔搭社区所有进行中的活动，第三轮再限定黑客松。明确指定的普通竞赛或黑客松条件会随来源切换保留。
+
 使用 Codex 且已安装 Node.js 时，也可以运行以下命令。执行前请确认没有需要保留的同名技能。
 
 ```sh

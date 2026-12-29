@@ -58,7 +58,7 @@ class PublicSkillTests(unittest.TestCase):
         snapshot = dict(
             today="2026-12-29",
             activeChecked="test",
-            labels=dict(area="", city="", fee="", format="", period=""),
+            labels=dict(site="来源", kind="活动属性", area="", city="", fee="", format="", period=""),
             citiesByArea={"湖北": ["武汉", "襄阳"], "江苏": ["南京"]},
             topicGroups=[["人工智能安全", "AI Safety"], ["灵巧手", "机器人灵巧手"]],
         )
@@ -81,6 +81,30 @@ class PublicSkillTests(unittest.TestCase):
         with patch("urllib.request.urlopen", respond), redirect_stdout(io.StringIO()):
             exec(source, env)
         self.search = env["search"]
+
+    def test_source_followups(self):
+        c, r, _ = self.search(site=["Kaggle"], status="进行中", kind=["竞赛"])
+        self.assertEqual(r["body"]["filters"], {"site": ["Kaggle"]})
+        self.assertEqual(r["body"]["dates"], ["", ""])
+        c, r, link = self.search(c, site=["ModelScope", "魔搭"])
+        self.assertEqual(r["body"]["filters"], {"site": ["魔搭社区"]})
+        self.assertEqual(r["body"]["period"], "进行中")
+        self.assertEqual(parse_qs(urlsplit(link).query)["site"], ["魔搭社区"])
+        for kind in ("黑客松", "普通竞赛"):
+            filtered, _, _ = self.search(c, kind=[kind])
+            _, r, _ = self.search(filtered, site=[])
+            self.assertEqual(r["body"]["filters"], {"kind": [kind]})
+        _, r, _ = self.search(c, kind=["竞赛"])
+        self.assertEqual(r["body"]["filters"]["kind"], ["普通竞赛", "黑客松"])
+
+    def test_source_aliases(self):
+        from scripts.search_intent import SOURCES
+        names = ["ai-event-now", "LianPu", "QuTanSuo", "AIBuilderLab", "HuoDongXing",
+                 "lu.ma", "通往AGI之路", "ModelScope.cn", "KAGGLE.COM"]
+        _, r, _ = self.search(site=names)
+        self.assertCountEqual(r["body"]["filters"]["site"], SOURCES)
+        with self.assertRaises(ValueError):
+            self.search(site=["未知平台"])
 
     def test_linked_filters(self):
         c, r, _ = self.search(area=["湖北"], window="week", fee=["免费"])

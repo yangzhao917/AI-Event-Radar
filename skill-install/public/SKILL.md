@@ -1,8 +1,8 @@
 ---
 name: ai-event-radar
-description: 通过 AI 活动雷达查询近期和未来的 AI 活动，优先中国（含港澳台）。用于按城市、日期、技术、商业方向、活动类型、参与门槛和价值筛选，查询报名入口、跨渠道去重统计、检查渠道覆盖、整理活动周报与公告草稿。
+description: 通过 AI 活动雷达查询近期和未来的 AI 活动，优先中国（含港澳台）。用于按来源、竞赛类别、城市、日期、技术、商业方向、活动类型、参与门槛和价值筛选，查询报名入口、跨渠道去重统计、检查渠道覆盖、整理活动周报与公告草稿。
 metadata:
-  version: "1.0.3"
+  version: "1.0.4"
   author: "Yang Zhao"
   homepage: "https://bonjour.bio/yangzhao"
   attribution: "Made by Yang Zhao"
@@ -31,6 +31,8 @@ sed -n '/^# radar-update-start$/,/^# radar-update-end$/p' "$skill" | python3 -I 
 
 ### 理解条件
 
+- 用户指定平台时用 `site`，多个来源取并集。切换只替换来源，追加或移除时基于上轮来源列表操作，取消来源用 `site=[]`。保留其他明确条件。仅当用户要求标题或关键词匹配平台名时才按原词检索。不要从平台推断线上、地点、费用或活动属性，也不要给「进行中」追加今天的日期。
+- 「普通竞赛」「黑客松」分别用 `kind=["普通竞赛"]`、`kind=["黑客松"]`，切换来源时保留。泛指竞赛时取两类并集。单独指定 Kaggle 查竞赛时该来源已覆盖全部竞赛，无需附加属性，若有旧属性则清除。追问「换成魔搭社区」时展示该来源下满足其余条件的各类活动。按最终生效的条件和实际结果回答。
 - 默认查全部收录场次，含近 30 天已结束活动，按开场日期和时间从新到旧排列。只推荐能参加的活动时选“进行中”，它包括尚未开场和已经开场但未结束的活动，报名资格另核。不要把中国优先变成地区限制。未指定时间时不限日期。
 - 以服务端 `today` 为准，日期为闭区间。本周从今天至周日，下周为下个周一至周日，本月从今天至月底。只说周末用 `day=["周末"]`，本周末再限定本周。未来 N 天含今天，近 N 天从今天向前回溯。日期范围内排除未知日期。
 - 城市下拉只列具体城市。省份及大范围用 `area`，城市用 `city`。「中国」「全国」「国内」用 `area=["中国大陆","港澳台"]`。中国大陆、港澳台、海外各自独立。说湖北就查全省，明确说湖北武汉则保留两项。多轮只改指定条件，取消日期用 `window="all"`，取消城市用 `city=[]`。切换地区或省份时清空旧城市，明确要求保留城市则一并传入。仅取消地区用 `area=[]`，保留城市。切换到其他地区的城市时清除不兼容的旧地区。明确重新搜索时从空条件开始。不要因零结果自动放宽条件。
@@ -73,8 +75,28 @@ def key(s):
 
 aliases = {key(word): group[0] for group in state.get("topicGroups", []) for word in group}
 
+def site_key(name):
+    return key(name).replace(" ", "").replace("-", "").removesuffix(".com").removesuffix(".cn")
+
+sites = {site_key(name): name for name in state.get("options", {}).get("site", [])}
+for name, variants in {
+    "魔搭社区": ["魔搭", "ModelScope"], "Kaggle": ["卡格尔"],
+    "联谱": ["LianPu"], "去探索": ["QuTanSuo"], "Luma": ["lu.ma"],
+    "活动行": ["HuoDongXing"], "WaytoAGI": ["通往AGI之路"],
+    "AI Builder Lab": ["AIBuilderLab"], "AIEventNow": ["AI Event Now"],
+}.items():
+    for variant in [name, *variants]:
+        sites[site_key(variant)] = name
+
 def search(previous=None, **changes):
     c = {**(previous or {}), **changes}
+    if "site" in changes:
+        names = changes["site"]
+        if not isinstance(names, list) or any(site_key(v) not in sites for v in names):
+            raise ValueError("请核对来源名称并使用列表")
+        c["site"] = list(dict.fromkeys(sites[site_key(v)] for v in names))
+    if changes.get("kind") == ["竞赛"]:
+        c["kind"] = [] if changes.get("site") and c["site"] == ["Kaggle"] else ["普通竞赛", "黑客松"]
     extra = set(c) - set(state["labels"]) - {
         "window", "dates", "topics", "literal", "keyword", "status", "sort", "exclude", "limit"
     }
@@ -141,6 +163,19 @@ print(state["activeChecked"], result["total"], link)
 for row in result["items"][:10]:
     print(row.get("title") or row["text"][:90], row.get("date"), row.get("time"),
           row.get("venue"), row["url"], row.get("sources") or row.get("signupSources"))
+```
+
+示例中的 `kind=["竞赛"]` 是查询函数的简写，函数会转换为实际筛选条件。每轮保存返回的 `conditions`。以下示例按用户实际提问逐行选择执行。
+
+```python
+# Kaggle 进行中的竞赛
+conditions, result, link = search(site=["Kaggle"], status="进行中", kind=["竞赛"])
+# 换成魔搭社区
+conditions, result, link = search(conditions, site=["ModelScope"])
+# 只看黑客松
+conditions, result, link = search(conditions, kind=["黑客松"])
+# 取消来源限制，保留进行中和黑客松
+conditions, result, link = search(conditions, site=[])
 ```
 
 例如查本周进行中的线上活动，用 `search(window="week", status="进行中", format=["线上"])`。追问「改成线下」用 `search(conditions, format=["线下"])`。
