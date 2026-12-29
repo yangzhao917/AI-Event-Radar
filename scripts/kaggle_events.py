@@ -57,10 +57,12 @@ def competition_row(event):
     if end and end <= start:
         raise ValueError("Kaggle 竞赛时间异常")
     host = event.get("hostName") or (event.get("organization") or {}).get("name", "")
-    kind = "黑客松" if event.get("hackathon") else "竞赛"
+    hackathon = event.get("hackathon") or re.search(r"黑客松|hackathon", title, re.I)
+    kind = "黑客松" if hackathon else "竞赛"
     summary = " ".join((event.get("briefDescription") or "").split())
     row = dict(
         title=title,
+        competitionKind="黑客松" if hackathon else "普通竞赛",
         organizer=host,
         city_hint="线上",
         start=start,

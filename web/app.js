@@ -1582,8 +1582,12 @@ $("#chat").onsubmit = guard(async (e) => {
       answer.textContent = "查询已中断，请重试。";
       return;
     }
+    const applied = conditionList();
+    if (keyword.value.trim()) applied.push("搜索框关键词 · " + keyword.value.trim());
+    const fallback = data.engine === "本地规则" && data.reply?.includes("已用本地规则")
+      ? data.reply + " " : "";
     answer.textContent =
-      data.reply +
+      fallback + (applied.length ? applied.join("，") + "。" : "当前未限制筛选条件。") +
       "　匹配 " +
       count +
       (count ? " 条。可继续补充条件或点重置。" : " 条。" + $("#rows .empty").textContent);

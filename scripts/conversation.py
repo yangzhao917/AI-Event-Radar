@@ -10,7 +10,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
 from .discover import NoRedirect
-from .event_filters import AREAS, FILTER_OPTIONS, REMOTE
+from .event_filters import AREAS, FILTER_LABELS, FILTER_OPTIONS, REMOTE
+from .search_intent import SOURCES, COMPETITION, HACKATHON, source_request, competition_kinds
 from .global_events import PLACES
 from .regions import (
     CITY_ALIASES,
@@ -129,7 +130,7 @@ def geography(query, changes):
 
 def presentation_filters(question):
     changes = {}
-    if re.search("不限形式|形式不限|取消活动形式|不限线上线下|线上线下都行", question):
+    if re.search("不限(?:活动)?形式|形式不限|取消(?:活动)?形式|不限线上线下|线上线下都行", question):
         changes["format"] = []
     elif "线上" in question or "线下" in question:
         changes["format"] = [name for name in ("线上", "线下") if name in question]
@@ -139,7 +140,7 @@ def presentation_filters(question):
             changes["format"] = ["线上"]
     # Activity lifecycle is independent of the time-of-day facet.
     for pattern, status in (
-        ("不限状态|状态不限|取消活动状态", "全部"),
+        ("不限状态|状态不限|取消(?:活动)?状态|全部状态|所有状态", "全部"),
         ("(?:排除|不要|不看|去掉)(?:进行中|未结束)", "已结束"),
         ("(?:排除|不要|不看|去掉)已结束|正在进行|进行中", "进行中"),
         ("未结束|还没结束|尚未结束", "进行中"),
@@ -284,13 +285,15 @@ def decode_plan(payload):
 
 def cloud_plan(question, context, today, storage=None):
     schema = dict(
+        site=SOURCES,
         city=LOCAL_PLACES,
         area=[name for name in AREAS if name != "中国（含港澳台）"],
         **FILTER_OPTIONS,
     )
     instruction = f"""你是全球活动检索器。中国或全国用 area=["中国大陆","港澳台"]，大陆、港澳台、海外分别独立筛选。切换范围清空旧城市。仅在用户明确指定地理范围时设置 area 或 city，未指定时不要默认筛选中国。今天为上海时间{today}。只输出一个 JSON 对象，不输出代码块。
 格式 {{"changes":{{}},"reply":"一句简短中文说明检索意图"}}。
-仅参考当前有效条件。补充或修改条件时保留未涉及组。明确重新搜索或发起独立新查询时在顶层加 "reset":true，并完整给出新条件。换城市、加条件、取消单个条件都不是重新搜索。
+仅参考当前有效条件。补充或修改条件时保留未涉及组。明确重新搜索时完整给出新条件。换城市、加条件、取消单个条件都不是重新搜索。
+平台或渠道名称只用 site。换来源只更新 site，不附加关键词或清空已有条件。进行中不是今天开场，未指定开场日期不得设置 dates。竞赛不等同黑客松，普通竞赛和黑客松分别筛选。不得根据平台推测形式、地点、费用或活动类型。
 线上或线下属于活动形式 format，不可当作城市、地区、关键词。省份和自治区用 area，清空 city，不得只选省会或代表城市。多个省份放在同一数组。地名不作关键词。明确指定城市时用 city，同时指定省份和城市时保留两者。
 近、最近、过去加数量表示向过去回溯，未来、接下来加数量表示从今天向未来查询，均含今天。一个月按30天，上个月、下个月按完整自然月。本周和本月从今天开始。日期范围与星期分开，周末仅用 day，除非指定哪一周。不限日期时清除 dates。
 changes 只包含本轮要更新的筛选组，同组多选为或，不同组为且。只用以下键和枚举数组 {json.dumps(schema, ensure_ascii=False)}。
@@ -370,6 +373,7 @@ def failure_reason(exc):
 
 def validated_changes(result):
     allowed = dict(
+        site=SOURCES,
         city=CITY_OPTIONS,
         area=AREAS,
         **FILTER_OPTIONS,
@@ -557,7 +561,8 @@ def stable_topics(question, changes):
         if not term:
             continue
         if not literal and (
-            ("format" in changes and term in ("线上", "线下", "线上活动", "线下活动"))
+            re.fullmatch(r"(?:普通)?(?:竞赛|比赛|赛事|挑战赛|大赛|黑客松|hackathons?|competitions?|活动|平台|来源|渠道)", term, re.I)
+            or ("format" in changes and term in ("线上", "线下", "线上活动", "线下活动"))
             or ("status" in changes and "status" in presentation_filters(term))
         ):
             continue
@@ -607,6 +612,66 @@ def date_only_request(question, today):
         return [d.isoformat() for d in span], "已更新日期，其他筛选条件不变。"
 
 
+def describe_changes(changes, labels, restart):
+    parts = ["已重置"] if restart else []
+    for key, values in changes.items():
+        if key == "status":
+            parts.append("活动状态 · " + values)
+        elif key == "dates":
+            parts.append(" 至 ".join(v or "不限" for v in values) if any(values) else "不限日期")
+        elif key == "exclude":
+            parts.append("排除推广" if values else "不限推广")
+        else:
+            name = FILTER_LABELS.get(key, "关键词")
+            shown = labels if key == "keywords" and labels else values
+            parts.append(name + " · " + " 或 ".join(shown) if shown else "不限" + name)
+    return "，".join(parts) + "。" if parts else "未新增筛选条件。"
+
+
+def constrain_changes(text, changes, sites, today):
+    changes.pop("site", None)
+    explicit = interpret(text, today)
+    if not re.search(r"日期|时间|[年月周]|[今明昨后前每当]天|[一二三四五六七八九十0-9][日号天]|星期|礼拜|\d[-/]\d|近期|最近|today|tomorrow|week|month", text, re.I):
+        changes.pop("dates", None)
+    for key, pattern in {
+        "format": "线上|线下|形式|在线|远程|现场|online|offline",
+        "day": "周末|工作日|星期|周六|周日|周天|weekend|weekday",
+        "period": "白天|晚上|晚间|夜间|时段|上午|下午|傍晚|evening",
+        "fee": "费用|付费|免费|收费|票价|价格|免票|花钱|零元|0元|预算|free|paid",
+        "access": "审核|审批|邀请|报名|准入|门槛|申请制|入场",
+        "exclude": "营销|推广|广告|培训|招生",
+    }.items():
+        if not re.search(pattern, text, re.I):
+            changes.pop(key, None)
+    if "kind" not in explicit and not re.search(
+        "类型|属性|类别|讲座|研讨|会议|交流|发布|路演|对接|培训|课程|比赛|竞赛|黑客松|hackathon|conference", text, re.I
+    ):
+        changes.pop("kind", None)
+    if "kind" in changes and not HACKATHON.search(text):
+        changes["kind"] = [v for v in changes["kind"] if v != "黑客松"]
+        if not changes["kind"] and "kind" not in explicit:
+            changes.pop("kind")
+    if not COMPETITION.search(text) and "普通竞赛" in changes.get("kind", []):
+        changes["kind"].remove("普通竞赛")
+        if not changes["kind"]:
+            del changes["kind"]
+    changes.update(presentation_filters(text))
+    if sites is None and not (presentation_filters(text) or COMPETITION.search(text) or HACKATHON.search(text) or LITERAL_TOPIC.search(text)):
+        return
+    for key in ("area", "city", "tech", "business", "value", *RATINGS):
+        if key not in explicit and FILTER_LABELS[key] not in text:
+            changes.pop(key, None)
+    if sites is not None:
+        for key in ("fee", "city", "day", "period", "access"):
+            if key in explicit:
+                changes[key] = explicit[key]
+        if not LITERAL_TOPIC.search(text):
+            # Source-only follow-ups must not create or erase a topic.
+            residual = re.sub(r"更换|换成|切换|改成|改为|来源|平台|渠道|其他|条件|不变|只把|不限|日期|状态|进行中|未结束|已结束|竞赛|赛事|比赛|黑客松|普通|选", "", text)
+            if not BROWSE_WORDS.sub("", AI_NAME.sub("", PERIOD.sub("", residual))):
+                changes.pop("keywords", None)
+
+
 def plan_search(question, context, today, planner=cloud_plan, storage=None):
     if re.fullmatch(
         r"(?:请)?(?:帮我)?(?:只)?(?:把|将)?(?:取消城市(?:筛选|限制|条件)?|不限城市|城市不限|城市(?:限制|筛选|条件)?(?:取消|去掉|清空))"
@@ -650,6 +715,7 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
     )
     if restart:
         context = ""
+    sites, intent = source_request(question, context)
     filtered = False
     for attempt in (1, 2):
         try:
@@ -659,9 +725,7 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
                 else planner(question, context, today)
             )
             changes = validated_changes(result)
-            reply = str(result["reply"])
             engine = MODEL
-            restart = restart or result.get("reset") is True
             break
         except InputTooLong:
             LOG.warning("搜索输入超出上下文窗口")
@@ -692,7 +756,9 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
             )
             if retry:
                 continue
-            changes = interpret(question, today)
+            changes = interpret(intent, today)
+            if sites is not None:
+                changes["site"] = sites
             if not changes and not restart and len(question) <= 500:
                 changes["keywords"] = [question]
             if not changes and len(question) > 500:
@@ -704,26 +770,19 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
             engine = "本地规则"
             break
 
-    changes.update(presentation_filters(question))
-    region = geography(question, changes)
-    if region:
-        if changes.get("keywords"):
-            changes["keywords"] = [
-                word
-                for word in changes["keywords"]
-                if word.removesuffix("地区") not in ("中国大陆", "中国", "大陆", "内地", "全国", "国内", "港澳台", "海外")
+    # Never let a model-supplied clear or guessed filter replace an unrelated
+    # previous selection. The page applies only fields present in this patch.
+    constrain_changes(intent, changes, sites, today)
+    region = geography(intent, changes)
+    if region and changes.get("keywords"):
+        changes["keywords"] = [
+            word for word in changes["keywords"]
+            if word in AMBIGUOUS_CITIES or (
+                word.removesuffix("地区") not in ("中国大陆", "中国", "大陆", "内地", "全国", "国内", "港澳台", "海外")
                 and not province_of(word.removesuffix("地区"))
-                or word in AMBIGUOUS_CITIES
-            ]
-            if not changes["keywords"]:
-                del changes["keywords"]
-        names = "、".join(dict.fromkeys(region["area"] + region["city"]))
-        if engine == MODEL:
-            reply = f"按{names}筛选活动。"
-        elif filtered:
-            reply = f"已用本地规则按{names}筛选活动。"
-    before = changes.copy()
-    normalized = unicodedata.normalize("NFKC", question)
+            )
+        ]
+    normalized = intent.strip()
     generic = general_ai_browse(normalized, changes)
     normalize_ai_intent(normalized, changes, generic)
     labels = []
@@ -733,15 +792,22 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
             if only_topic_and_date(normalized, topics):
                 changes.clear()
             changes["keywords"] = topics
-        elif changes.get("keywords"):
-            changes.pop("keywords")
-    if engine == MODEL and changes != before:
-        reply = "已按指定条件筛选活动。" if changes or context else "已显示全部活动。"
+        else:
+            changes.pop("keywords", None)
+    if sites is not None:
+        changes["site"] = sites
+    if not LITERAL_TOPIC.search(normalized):
+        kinds = competition_kinds(normalized, sites)
+        if kinds is not None:
+            changes["kind"] = kinds
+        elif COMPETITION.search(normalized) and sites == ["Kaggle"]:
+            changes.pop("kind", None)
+            if "活动属性 · " in context:
+                changes["kind"] = []
+    question = intent
     span = date_range(question, today)
     if span:
         dates = [d.isoformat() for d in span]
-        if engine == MODEL and changes.get("dates") != dates:
-            reply = "已按指定日期筛选活动。"
         changes["dates"] = dates
         if (
             "周末" in question
@@ -763,6 +829,8 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
         changes["day"] = ["周末"]
     if re.search("不限关键词|清空关键词|取消关键词|不限主题|主题不限", question):
         changes["keywords"] = []
+    if engine == MODEL or filtered:
+        reply = describe_changes(changes, labels, restart)
     result = dict(changes=changes, reply=reply, engine=engine, reset=restart)
     if changes.get("keywords") and not LITERAL_TOPIC.search(normalized):
         result["topicLabels"] = labels

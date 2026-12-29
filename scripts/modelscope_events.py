@@ -137,6 +137,10 @@ def event_row(event, organizer):
         ],
         sourceEnded=event["Status"] == 9,
     )
+    if event.get("Category") == "hackathon" or re.search("黑客松|hackathon", title, re.I):
+        row["competitionKind"] = "黑客松"
+    elif event.get("EventType") == "competition":
+        row["competitionKind"] = "普通竞赛"
     if deadline:
         stamp = datetime.fromtimestamp(deadline, TZ)
         row["registrationDeadline"] = stamp.isoformat()

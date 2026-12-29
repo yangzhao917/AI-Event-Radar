@@ -279,7 +279,7 @@ def combine(items):
         for key, values in row["tags"].items():
             tags[key].extend(values)
         evidence_map.update(row.get("evidence", {}))
-        for key in ("title", "venue", "organizer", "registrationDeadline", "kaggleEntryDeadline"):
+        for key in ("title", "venue", "organizer", "registrationDeadline", "kaggleEntryDeadline", "competitionKind"):
             if not result.get(key) and row.get(key):
                 result[key] = row[key]
         sources[row["url"]] = dict(name=row["tags"]["site"][0], url=row["url"])

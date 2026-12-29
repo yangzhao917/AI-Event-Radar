@@ -298,7 +298,7 @@ def scan_site(site, fetch, render):
                     return json.dumps(collect(load_page), ensure_ascii=False)
 
                 if fetch is read:
-                    key = cache_name + ".json"
+                    key = cache_name + "-competition-kind.json"
                     payload = wide.cached_file(folder, key, 3600, load_competitions)
                     result["checked"] = datetime.fromtimestamp(
                         (folder / key).stat().st_mtime, wide.TZ

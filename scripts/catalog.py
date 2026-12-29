@@ -54,6 +54,7 @@ def enrich(row, checked):
             for key in (
                 "registrationDeadline",
                 "kaggleEntryDeadline",
+                "competitionKind",
                 "sourceEnded",
                 "via",
                 "sourceUrl",
