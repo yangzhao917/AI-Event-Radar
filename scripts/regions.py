@@ -96,6 +96,7 @@ PROVINCE_NAMES.update(
 )
 PROVINCE_NAMES.update({name: name for name in PROVINCE_CITIES})
 BASE_AREAS = [
+    "中国大陆",
     "中国（含港澳台）",
     "港澳台",
     "香港",

@@ -25,7 +25,7 @@ from .search_dates import PERIOD, date_range
 
 
 REGION_PATTERN = re.compile("|".join(sorted(PROVINCE_NAMES, key=len, reverse=True)))
-LOCAL_PLACES = [city for city in PLACES if city not in REMOTE]
+LOCAL_PLACES = [city for city in PLACES if city not in REMOTE | {"全国", "中国"}]
 CITY_OPTIONS = list(dict.fromkeys([*LOCAL_PLACES, *CITY_PROVINCE]))
 DIRECT_CITIES = {"上海", "北京", "天津", "重庆", "香港", "澳门"}
 REGION_GROUPS = {"江浙沪": ["江苏", "浙江", "上海"], "京津冀": ["北京", "天津", "河北"]}
@@ -94,7 +94,7 @@ def regional_filter(question):
             return dict(area=[], city=["海南州"])
         return None
     if all(name in DIRECT_CITIES for name in provinces):
-        return None
+        return dict(area=[], city=provinces) if "中国" in question else None
     if not re.search("全省|全区|不只|不限于|不限城市", question):
         selected = [named_cities(question, province) for province in provinces]
         if all(selected):
@@ -109,12 +109,22 @@ def geography(query, changes):
         return region
     elif re.search("全部地区|不限地区|全球|所有地区|不限城市", query):
         changes.update(city=[], area=[])
-    elif "港澳台" in query and not re.search("全国|中国|含港澳台", query):
-        changes.update(city=[], area=["港澳台"])
-    elif "全国" in query or "中国" in query:
-        changes.update(city=[], area=["中国（含港澳台）"])
-    elif "海外" in query and not changes.get("city"):
-        changes.update(city=[], area=["海外"])
+    else:
+        areas = []
+        exclude_hmt = re.search(r"不(?:包)?含港澳台|排除港澳台|不包括港澳台", query)
+        mainland = exclude_hmt or re.search(r"内地|大陆(?!架)", query)
+        nationwide = re.search(r"全国|中国(?!港澳台)|国内", query) and not mainland
+        if mainland or nationwide:
+            areas.append("中国大陆")
+        if nationwide or ("港澳台" in query and not exclude_hmt):
+            areas.append("港澳台")
+        if "海外" in query and "海外市场" not in query:
+            areas.append("海外")
+        if areas:
+            cities = [name for name in CITY_OPTIONS if name in query and name not in AMBIGUOUS_CITIES]
+            region = dict(area=areas, city=cities)
+            changes.update(region)
+            return region
 
 
 def presentation_filters(question):
@@ -235,10 +245,10 @@ def decode_plan(payload):
 def cloud_plan(question, context, today, storage=None):
     schema = dict(
         city=LOCAL_PLACES,
-        area=AREAS,
+        area=[name for name in AREAS if name != "中国（含港澳台）"],
         **FILTER_OPTIONS,
     )
-    instruction = f"""你是全球活动检索器。中国范围包含港澳台。仅在用户明确指定地理范围时设置 area 或 city，未指定时不要默认筛选中国。今天为上海时间{today}。只输出一个 JSON 对象，不输出代码块。
+    instruction = f"""你是全球活动检索器。中国或全国用 area=["中国大陆","港澳台"]，大陆、港澳台、海外分别独立筛选。切换范围清空旧城市。仅在用户明确指定地理范围时设置 area 或 city，未指定时不要默认筛选中国。今天为上海时间{today}。只输出一个 JSON 对象，不输出代码块。
 格式 {{"changes":{{}},"reply":"一句简短中文说明检索意图"}}。
 仅参考当前有效条件。补充或修改条件时保留未涉及组。明确重新搜索或发起独立新查询时在顶层加 "reset":true，并完整给出新条件。换城市、加条件、取消单个条件都不是重新搜索。
 线上或线下属于活动形式 format，不可当作城市、地区、关键词。省份和自治区用 area，清空 city，不得只选省会或代表城市。多个省份放在同一数组。地名不作关键词。明确指定城市时用 city，同时指定省份和城市时保留两者。
@@ -353,7 +363,7 @@ BROWSE_PHRASES = (
     r"[请给我想查搜找看下有的在和或跟与是个吗呢吧呀及类都些场]|[\s，。！、？,.!?（）()]+"
 )
 BROWSE_WORDS = re.compile(
-    r"不限|地区|全省|全国|国内|海外|线上|线下|市|省|"
+    r"不限|地区|全省|全国|国内|中国大陆|大陆|中国|港澳台|海外|线上|线下|市|省|"
     r"周[一二三四五六日天末]|工作日|晚上|白天|付费|近期|最新|即将|举办|参加|可以|报名|"
     r"\b(?:this week|next week|today|free)\b|" + BROWSE_PHRASES,
     re.IGNORECASE,
@@ -644,7 +654,8 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
             changes["keywords"] = [
                 word
                 for word in changes["keywords"]
-                if not province_of(word.removesuffix("地区"))
+                if word.removesuffix("地区") not in ("中国大陆", "中国", "大陆", "内地", "全国", "国内", "港澳台", "海外")
+                and not province_of(word.removesuffix("地区"))
                 or word in AMBIGUOUS_CITIES
             ]
             if not changes["keywords"]:

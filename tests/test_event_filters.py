@@ -18,6 +18,24 @@ def listing(city, **schedule):
 
 
 class EventFilters(TestCase):
+    def test_geographic_scopes_and_ai(self):
+        rows = [listing(city) for city in ("深圳", "香港", "澳门", "台北", "新加坡", "线上")]
+        for question, areas, total in (
+            ("中国大陆活动", ["中国大陆"], 1),
+            ("中国不含港澳台", ["中国大陆"], 1),
+            ("改成港澳台", ["港澳台"], 3),
+            ("改成海外", ["海外"], 1),
+            ("全国活动", ["中国大陆", "港澳台"], 4),
+            ("中国的活动", ["中国大陆", "港澳台"], 4),
+        ):
+            plan = plan_search(question, "城市 · 深圳", NOW.date(),
+                               lambda *_: dict(changes=dict(city=["深圳"]), reply=""))
+            self.assertEqual(plan["changes"], dict(area=areas, city=[]))
+            self.assertEqual(query(rows, dict(filters=plan["changes"]))["total"], total)
+        for question, city in (("中国香港活动", "香港"), ("中国大陆深圳活动", "深圳")):
+            plan = plan_search(question, "", NOW.date(), lambda *_: dict(changes={}, reply=""))
+            self.assertEqual(plan["changes"]["city"], [city])
+
     def test_formats(self):
         rows = [listing(city) for city in ("线上", "线上+线下", "武汉", "未标明")]
         facets = query(rows, {})["facets"]

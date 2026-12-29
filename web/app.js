@@ -161,6 +161,9 @@ function sourceUrls(item) {
   ];
 }
 function savedLocation(row) {
+  if (row.tags.area?.includes("中国（含港澳台）") &&
+      !row.tags.area.some((area) => ["中国大陆", "港澳台"].includes(area)))
+    row = { ...row, tags: { ...row.tags, area: [...row.tags.area, "中国大陆"] } };
   if (row.tags.format) return row;
   const tags = { ...row.tags };
   const remote = tags.city.some((value) => remoteLocations.has(value));
@@ -266,8 +269,12 @@ function linkedOptions(name, pairs) {
   return null;
 }
 const supportsPopover = "showPopover" in HTMLElement.prototype;
-const rankedFilters = new Set(["area", "city", "site"]);
-const broadAreas = new Set(["中国（含港澳台）", "港澳台", "海外"]);
+const rankedFilters = new Set(["city", "site"]);
+function areaSelections(values) {
+  return [...new Set(values.flatMap((value) =>
+    value === "中国（含港澳台）" ? ["中国大陆", "港澳台"] : [value],
+  ))];
+}
 
 function optionSearch(label, buttons) {
   const field = node("label", "", "option-search");
@@ -282,7 +289,7 @@ function optionSearch(label, buttons) {
   input.oninput = () => {
     const term = input.value.trim().toLowerCase();
     for (const button of options)
-      button.hidden = !!term && !button.textContent.toLowerCase().includes(term);
+      button.hidden = !button.textContent.toLowerCase().includes(term);
     empty.hidden = options.some((button) => !button.hidden);
   };
   buttons.append(empty);
@@ -346,8 +353,6 @@ function filterPanel(facets) {
     open = $("#filters details")?.open;
   syncDateButtons();
   const panel = $("#filters");
-  const localRows = tab === "saved" || snapshot ? source() : null;
-  const pairs = locationPairs(localRows);
   const activeMenu = supportsPopover ? panel.querySelector(".location-menu:popover-open") : null;
   const searchTerm = activeMenu?.querySelector("input").value;
   const listScroll = activeMenu?.querySelector(".switches").scrollTop;
@@ -377,7 +382,6 @@ function filterPanel(facets) {
   }
   for (const name of [
     "format",
-    "area",
     "city",
     "fee",
     "day",
@@ -395,8 +399,12 @@ function filterPanel(facets) {
       buttons = node("div", "", "switches");
     const choices = filters[name] || [];
     const available = new Set([...(facets[name] || []), ...choices]);
-    if (["area", "city"].includes(name))
-      for (const value of remoteLocations) available.delete(value);
+    if (name === "city") {
+      for (const city of available)
+        if (remoteLocations.has(city) || city === state.unknown ||
+            /^(全国|中国|中国大陆|海外|港澳台|台湾|其他|[A-Z]{2})$/.test(city))
+          available.delete(city);
+    }
     const ranked = rankedFilters.has(name);
     const ordered = ranked ? available : new Set([...(state.options[name] || []), ...available]);
     const options = [...ordered].filter(
@@ -421,23 +429,15 @@ function filterPanel(facets) {
           : selected
             ? choices.filter((v) => !values.includes(v))
             : [...choices, ...values];
-        if (selected && filters[name].length && ["area", "city"].includes(name)) {
-          const otherGroup = name === "area" ? "city" : "area";
-          const allowed = linkedOptions(otherGroup, pairs);
-          if (allowed && filters[otherGroup]?.length)
-            filters[otherGroup] = filters[otherGroup].filter((v) => allowed.has(v));
-        }
         updateFilters();
       };
       buttons.append(button);
     };
     addChoice("");
-    const broad = name === "area" ? options.filter((v) => broadAreas.has(v)) : [];
-    const specific = options.filter((v) => !broad.includes(v));
-    const locationFilter = name === "area" || name === "city";
+    const locationFilter = name === "city";
     const collapsible = name === "site" && options.length > 4;
-    const visible = collapsible && !expandedSites ? specific.slice(0, 4) : specific;
-    for (const option of new Set([...visible, ...broad, ...choices]))
+    const visible = collapsible && !expandedSites ? options.slice(0, 4) : options;
+    for (const option of new Set([...visible, ...choices]))
       if (options.includes(option)) addChoice(option);
     if (other.length) addChoice("其他", other);
     if (locationFilter && supportsPopover) {
@@ -459,7 +459,7 @@ function filterPanel(facets) {
       }
       block.append(buttons);
     }
-    if (available.size) (name in state.ratings ? more : panel).append(block);
+    if (available.size || choices.length) (name in state.ratings ? more : panel).append(block);
     if (name === "fee") {
       const range = node("div", "", "group"),
         fields = node("div", "", "switches");
@@ -498,7 +498,7 @@ function filterPanel(facets) {
     more,
     node(
       "p",
-      "同组任选，跨组同时满足。「其他」包含信息未明确或无法归类的活动。日期不明的活动不参与日期筛选。",
+      "可用 AI 搜索省份、中国大陆、港澳台或海外。同组任选，跨组同时满足。「其他」包含信息未明确或无法归类的活动。日期不明的活动不参与日期筛选。",
       "note",
     ),
   );
@@ -605,7 +605,7 @@ function restoreSearch() {
       .filter((value) => supported.has(value) ||
         (key === "city" && /^[\p{L}\p{M} ·-]{1,40}$/u.test(value) && value.trim()))
       .slice(0, 500);
-    if (values.length) filters[key] = values;
+    if (values.length) filters[key] = key === "area" ? areaSelections(values) : values;
   }
   // Migrate old online-only location links to the format filter.
   for (const key of ["area", "city"]) {
@@ -1008,6 +1008,14 @@ async function render(initial = false, mode = null) {
     };
     chosen.append(remove);
   });
+  if (filters.area?.length) {
+    const clearArea = node("button", "取消地区限制");
+    clearArea.onclick = () => {
+      filters.area = [];
+      updateFilters();
+    };
+    chosen.append(clearArea);
+  }
   chosen.hidden = !selected.length && !topics.length;
   return total;
 }
@@ -1531,7 +1539,7 @@ $("#chat").onsubmit = guard(async (e) => {
         topics = expandTopics ? data.topicLabels : v;
         keyword.value = "";
       } else if (k === "exclude") exclude = v;
-      else filters[k] = v;
+      else filters[k] = k === "area" ? areaSelections(v) : v;
     }
     // A city refinement should keep its parent area, but switching provinces
     // must not leave a contradictory area in the shared search.

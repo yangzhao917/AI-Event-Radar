@@ -29,3 +29,7 @@ def prepare_filters(item):
             area for city in cities for area in scopes(city) if area not in REMOTE
         )
     )
+
+    # Retain the combined scope for existing API clients and shared links.
+    if "中国（含港澳台）" in tags["area"] and "港澳台" not in tags["area"]:
+        tags["area"].append("中国大陆")
