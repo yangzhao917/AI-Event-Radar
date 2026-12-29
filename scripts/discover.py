@@ -19,10 +19,11 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
 if __package__:
-    from . import global_events as wide
+    from . import global_events as wide, modelscope_events as modelscope
     from .registrations import EXTRA, PARTNERS, fetch_public, supplements
 else:
     import global_events as wide
+    import modelscope_events as modelscope
     from registrations import EXTRA, PARTNERS, fetch_public, supplements
 
 SITES = {
@@ -33,6 +34,7 @@ SITES = {
     "活动行": ("https://www.huodongxing.com/events", "/event/"),
     "Luma": ("https://luma.com/discover", None),
     "WaytoAGI": ("https://events.waytoagi.com/", "/events/"),
+    modelscope.SITE: (modelscope.URL, "/events/"),
 }
 
 
@@ -275,7 +277,28 @@ def scan_site(site, fetch, render):
             )
             folder.mkdir(parents=True, exist_ok=True)
             schedule = {}
-            if url == wide.FEED and fetch is read:
+            if site == modelscope.SITE:
+                def load_page(link):
+                    return fetch_page(link, fetch, result)
+
+                def load_modelscope():
+                    return json.dumps(modelscope.collect(load_page), ensure_ascii=False)
+
+                if fetch is read:
+                    key = "modelscope.json"
+                    payload = wide.cached_file(folder, key, 3600, load_modelscope)
+                    result["checked"] = datetime.fromtimestamp(
+                        (folder / key).stat().st_mtime, wide.TZ
+                    ).isoformat(timespec="seconds")
+                else:
+                    payload = load_modelscope()
+                snapshot = json.loads(payload)
+                schedule = snapshot["rows"]
+                result["manual"] = (
+                    f"公开竞赛和活动共 {snapshot['pages']} 页、{snapshot['total']} 条，每小时同步"
+                )
+                html = ""
+            elif url == wide.FEED and fetch is read:
                 html = wide.cached_file(
                     folder, "events.ics", 21600, lambda: wide.fetch_feed(wide.FEED)
                 )
@@ -319,14 +342,14 @@ def scan_site(site, fetch, render):
                     result["manual"] = f"全站 {last} 页，首页每轮更新，后续分页错峰同步"
             elif site in ("AI Builder Lab", "WaytoAGI"):
                 schedule = wide.payload_rows(site, html, fetch, folder)
-            if schedule:
+            if schedule or site == modelscope.SITE:
                 labels = {link: raw["text"] for link, raw in schedule.items()}
             else:
                 labels = parse_page(site, url, prefix, html, render, schedule)
             if site == "去探索" and not labels and not render:
                 result["manual"] = "动态列表，需用浏览器补查精选和最新发布"
                 continue
-            if not labels:
+            if not labels and site != modelscope.SITE:
                 raise ValueError("未解析到列表，不能推断为零场")
             if site == "去探索" and not render:
                 result["manual"] = "浏览器补查精选和最新发布"

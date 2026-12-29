@@ -51,12 +51,15 @@ AI 活动雷达把多个平台的公开活动整理到一张列表里。你可�
 | 来源 | 线上采集方式 |
 | --- | --- |
 | [AIEventNow](https://aieventnow.com/) | 活动索引、公开日历和详情页中的报名链接 |
+| [魔搭社区 ModelScope](https://modelscope.cn/events) | 每小时同步公开竞赛和开发者活动，保留活动详情、报名截止时间和可用的报名链接 |
 | [联谱](https://lianpu.com/) | 分批更新公开列表，补查报名区的链接和二维码 |
 | [WaytoAGI](https://events.waytoagi.com/) | 公开活动数据 |
 | [AI Builder Lab](https://ai.builderlab.cn/) | 公开活动数据 |
 | [去探索](https://qutansuo.cn/discover) | 在服务器的浏览器沙箱中加载并翻页 |
 | [活动行](https://radar.yangzhao.tech/?site=活动行) | 从公开来源提取活动行报名入口，已停用受限的搜索页 |
 | [Luma](https://radar.yangzhao.tech/?site=Luma) | 订阅指定主办方的公开日历，已停用 Discover 入口 |
+
+[查看魔搭社区活动](https://radar.yangzhao.tech/?site=魔搭社区)。报名截止与开场时间分开显示。没有明确日程时，开场日期显示「待核实」，不会用报名截止日代替。仅提供小程序或站内报名的活动，请从活动标题进入魔搭原文。
 
 活动行和 Luma 的覆盖范围取决于公开链接和订阅日历，可能遗漏平台上的其他活动。具体更新策略见[云端采集范围](deploy/README.md#云端采集范围)。
 
@@ -69,7 +72,7 @@ AI 活动雷达把多个平台的公开活动整理到一张列表里。你可�
 <details>
 <summary>查看渠道监控截图 · 各渠道的采集状态、成功率和最近更新时间</summary>
 
-![七个渠道的公开列表、订阅缓存和报名链接采集状态](docs/screenshots/channels.jpg)
+![渠道监控中的公开列表、订阅缓存和报名链接采集状态](docs/screenshots/channels.jpg)
 
 </details>
 

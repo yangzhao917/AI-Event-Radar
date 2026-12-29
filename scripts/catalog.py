@@ -34,6 +34,12 @@ def enrich(row, checked):
             time=start.strftime("%H:%M–")
             + end.strftime("%H:%M" if start.date() == end.date() else "%m/%d %H:%M"),
         )
+    elif row.get("end"):
+        item["end"] = local(row["end"]).isoformat()
+    if row.get("publicSignup"):
+        item["registrations"] = [
+            dict(name=row["site"], url=row["publicSignup"], checked=checked, stale=False)
+        ]
     if row.get("allDay"):
         item["time"] = "全天" if not row.get("openEnd") else "时间待定"
         item["tags"]["period"] = ["未标明"]
@@ -43,6 +49,8 @@ def enrich(row, checked):
         {
             key: row[key]
             for key in (
+                "registrationDeadline",
+                "sourceEnded",
                 "via",
                 "sourceUrl",
                 "linkChecked",
@@ -57,6 +65,8 @@ def enrich(row, checked):
 
 
 def expired(item, current):
+    if item.get("sourceEnded"):
+        return True
     if item.get("end"):
         return local(item["end"]) <= current
     if not item.get("date"):

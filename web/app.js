@@ -822,6 +822,8 @@ function eventCard(item, saved) {
   }
   if (item.date)
     detail("clock", [item.date, item.time].filter(Boolean).join(" "));
+  if (item.registrationDeadline)
+    detail("clock", "报名截止 " + fmt(item.registrationDeadline));
   const place = item.text.match(
     /[^\s·]{2,10}·[^¥，。]{1,36}?(?= 免费| ¥|$| 待定| No)/,
   );

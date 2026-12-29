@@ -340,7 +340,9 @@ def area(city):
 
 
 def in_window(row, now):
-    return not row.get("end") or datetime.fromisoformat(row["end"]) > datetime.combine(
+    # If no event schedule is published, use the signup deadline for retention only.
+    cutoff = row.get("end") or row.get("registrationDeadline")
+    return not cutoff or datetime.fromisoformat(cutoff) > datetime.combine(
         now.date() - timedelta(days=30), datetime.min.time(), TZ
     )
 
