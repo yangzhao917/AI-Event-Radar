@@ -8,8 +8,8 @@ from playwright.sync_api import sync_playwright, expect
 from scripts.conversation import TOPIC_GROUPS
 from scripts.event_query import query
 from scripts.radar_cache import views
-from scripts.regions import AREA_OPTIONS
-from scripts.search import LABELS, OPTIONS, RATINGS, UNKNOWN
+from scripts.event_filters import AREAS, FILTER_LABELS, FILTER_OPTIONS
+from scripts.search import RATINGS, UNKNOWN
 
 ROOT = Path(__file__).resolve().parents[1] / "web"
 BASE = "http://localhost/"
@@ -22,9 +22,9 @@ def run(browser):
         ("武汉", "免费", "2026-12-31"),
         ("襄阳", "收费", "2027-01-04"),
     ]:
-        tags = {k: [UNKNOWN] for k in LABELS}
+        tags = {k: [UNKNOWN] for k in FILTER_LABELS}
         tags.update(
-            area=["湖北"], city=[city], site=["联谱"], fee=[fee], tech=["Agent"]
+            area=["湖北"], city=[city], format=["线下"], site=["联谱"], fee=[fee], tech=["Agent"]
         )
         rows.append(
             dict(
@@ -39,10 +39,10 @@ def run(browser):
     data = dict(
         items=rows,
         topicGroups=TOPIC_GROUPS,
-        labels=LABELS,
+        labels=FILTER_LABELS,
         ratings=RATINGS,
         unknown=UNKNOWN,
-        options=dict(OPTIONS, area=AREA_OPTIONS),
+        options=dict(FILTER_OPTIONS, area=AREAS),
         history=[],
         health=[],
         today=WEEK[0],
@@ -169,7 +169,7 @@ def run(browser):
         "city": ["宜昌"],
         "fee": ["免费", "收费"],
     }
-    assert calls[-1]["exclude"] and calls[-1]["period"] == "未结束"
+    assert calls[-1]["exclude"] and calls[-1]["period"] == "进行中"
     assert calls[-1]["dates"] == ["2026-12-01", ""]
     page.close()
     rows[0]["text"] += " dexterous hand"
@@ -193,6 +193,27 @@ def run(browser):
     page.get_by_role("button", name="取消主题 机器人灵巧手").click()
     expect(page.locator("output")).to_have_text("2")
     page.close()
+
+    online = dict(rows[0], tags=dict(rows[0]["tags"], area=[], city=[], format=["线上"]),
+                  ended=True, url="https://example.org/online")
+    rows.append(online)
+    page = open_page(BASE, 1280)
+    expect(page.get_by_label("地区 线上", exact=True)).to_have_count(0)
+    expect(page.get_by_label("城市 线上", exact=True)).to_have_count(0)
+    page.get_by_label("活动状态 已结束", exact=True).click()
+    expect(page.locator("output")).to_have_text("1")
+    expect(page.get_by_label("活动形式 线下", exact=True)).to_have_count(0)
+    page.get_by_label("活动形式 线上", exact=True).click()
+    expect(page.locator("#chosen")).to_contain_text("线上")
+    page.reload()
+    expect(page.locator("output")).to_have_text("1")
+    assert calls[-1]["period"] == "已结束" and calls[-1]["filters"]["format"] == ["线上"]
+    page.close()
+    page = open_page(BASE + "?area=线上&city=线上", 375)
+    expect(page.locator("output")).to_have_text("1")
+    assert "format=" in page.url and "city=" not in page.url and "area=" not in page.url
+    page.close()
+    rows.pop()
 
     # Expanded groups and pagination belong to a history entry, not a link.
     for i in range(90):

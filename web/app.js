@@ -70,6 +70,8 @@ function countClick(a, item, kind) {
 }
 // Match MAX_SEARCH_TERMS in scripts/conversation.py, including aliases.
 const maxSearchTerms = 48;
+const eventStatuses = ["进行中", "已结束"];
+const remoteLocations = new Set(["线上", "在线", "线上+线下"]);
 const initialTab = location.hash.slice(1).split("&", 1)[0];
 const initialRun = new URLSearchParams(location.search).get("run");
 let state,
@@ -160,6 +162,18 @@ function sourceUrls(item) {
     ]),
   ];
 }
+function savedLocation(row) {
+  if (row.tags.format) return row;
+  const tags = { ...row.tags };
+  const remote = tags.city.some((value) => remoteLocations.has(value));
+  const hybrid = tags.city.includes("线上+线下");
+  tags.city = tags.city.filter((value) => !remoteLocations.has(value));
+  tags.area = (tags.area || []).filter((value) => !remoteLocations.has(value));
+  tags.format = remote ? ["线上"] : [];
+  if (hybrid || tags.city.some((city) => city !== state.unknown)) tags.format.push("线下");
+  if (!tags.format.length) tags.format.push(state.unknown);
+  return { ...row, tags };
+}
 function source() {
   if (tab !== "saved") return state.items;
   const current = new Map();
@@ -169,7 +183,7 @@ function source() {
     ...new Set(
       [...favorites().values()]
         .reverse()
-        .map((row) => current.get(row.url) || row),
+        .map((row) => current.get(row.url) || savedLocation(row)),
     ),
   ];
 }
@@ -266,12 +280,14 @@ function filterPanel(facets) {
   if (tab === "discover" && !snapshot && (facets.status?.length || periodView !== "全部")) {
     const group = node("div", "", "group"),
       choices = node("div", "", "switches");
-    for (const option of ["全部", "未结束", "近30天已结束"]) {
+    const statuses = ["全部", ...eventStatuses];
+    for (const option of statuses) {
       if (option !== "全部" && option !== periodView && !facets.status?.includes(option))
         continue;
       const btn = node("button", option);
       btn.setAttribute("aria-pressed", periodView === option);
       btn.setAttribute("aria-label", "活动状态 " + option);
+      if (option === "进行中") btn.title = "包含尚未开始和正在举办的活动";
       btn.onclick = () => {
         periodView = option;
         updateFilters();
@@ -282,6 +298,7 @@ function filterPanel(facets) {
     panel.append(group);
   }
   for (const name of [
+    "format",
     "area",
     "city",
     "site",
@@ -295,10 +312,13 @@ function filterPanel(facets) {
     "value",
     ...Object.keys(state.ratings),
   ]) {
+    if (!state.labels[name]) continue;
     const block = node("div", "", "group"),
       buttons = node("div", "", "switches");
     const choices = filters[name] || [];
     const available = new Set([...(facets[name] || []), ...choices]);
+    if (["area", "city"].includes(name))
+      for (const value of remoteLocations) available.delete(value);
     const ordered = new Set([...(state.options[name] || []), ...available]);
     const options = [...ordered].filter(
       (v) => available.has(v) && filterLabel(name, v) !== "其他",
@@ -339,7 +359,7 @@ function filterPanel(facets) {
       };
       buttons.append(button);
     };
-    if (["area", "city", "fee", "day", "period", "site"].includes(name))
+    if (["format", "area", "city", "fee", "day", "period", "site"].includes(name))
       addChoice("");
     for (const [index, option] of options.entries()) {
       if (
@@ -509,8 +529,15 @@ function restoreSearch() {
       .slice(0, 500);
     if (values.length) filters[key] = values;
   }
-  const status = params.get("status");
-  if (tab === "discover" && !snapshot && ["未结束", "近30天已结束"].includes(status))
+  // Migrate old online-only location links to the format filter.
+  for (const key of ["area", "city"]) {
+    if (!params.getAll(key).some((value) => remoteLocations.has(value))) continue;
+    filters[key] = (filters[key] || []).filter((value) => !remoteLocations.has(value));
+    if (!filters[key].length && !filters.format?.length) filters.format = ["线上"];
+  }
+  const rawStatus = params.get("status");
+  const status = rawStatus === "近30天已结束" ? "已结束" : rawStatus === "未结束" ? "进行中" : rawStatus;
+  if (tab === "discover" && !snapshot && eventStatuses.includes(status))
     periodView = status;
   const bounds = ["from", "to"].map((key) => {
     const value = params.get(key);
@@ -700,13 +727,12 @@ function eventCard(item, saved) {
   const place = item.text.match(
     /[^\s·]{2,10}·[^¥，。]{1,36}?(?= 免费| ¥|$| 待定| No)/,
   );
+  const location = item.tags.city[0] || item.tags.format?.join("+") || "地点待定";
   detail(
     "pin",
     item.venue
-      ? item.venue.startsWith(item.tags.city[0])
-        ? item.venue
-        : item.tags.city[0] + " · " + item.venue
-      : place?.[0] || item.tags.city[0],
+      ? item.venue.startsWith(location) ? item.venue : location + " · " + item.venue
+      : item.tags.city.length ? place?.[0] || location : location,
   );
   if (item.organizer) meta.append(node("span", "主办方 · " + item.organizer));
   const signups =
@@ -1415,6 +1441,8 @@ $("#chat").onsubmit = guard(async (e) => {
     for (const [k, v] of Object.entries(data.changes)) {
       if (k === "dates") {
         setDateRange(v, requestedShortcut(question));
+      } else if (k === "status") {
+        if (tab === "discover" && !snapshot) periodView = v;
       } else if (k === "keywords") {
         expandTopics = Boolean(data.topicLabels?.length);
         topics = expandTopics ? data.topicLabels : v;

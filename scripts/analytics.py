@@ -16,7 +16,8 @@ from . import behavior
 from .events import TZ
 from .global_events import PLACES
 from .regions import AREA_OPTIONS, CITY_PROVINCE
-from .search import LABELS, OPTIONS, RULES
+from .event_filters import FILTER_LABELS as LABELS, FILTER_OPTIONS as OPTIONS, STATUSES
+from .search import RULES
 
 LOG = logging.getLogger(__name__)
 ACCESS = Path("/var/log/ai-event-radar/access.log")
@@ -292,7 +293,7 @@ def search_tags(data):
                 facets.append(LABELS[k] + " · " + value)
                 if k == "city":
                     cities.add(value)
-    if data.get("period") in ("未结束", "近30天已结束"):
+    if data.get("period") in ("未结束", "近30天已结束", *STATUSES):
         facets.append(data["period"])
     if data.get("exclude") is True:
         facets.append("排除推广")

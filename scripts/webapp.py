@@ -19,11 +19,10 @@ from .conversation import MODEL, TOPIC_GROUPS, InputTooLong, plan_search
 from .dedup import consolidate, decisions, review_pending, review_table
 from .discover import SITES, scan
 from .events import TZ
-from .global_events import scopes
-from .regions import AREA_OPTIONS
+from .event_filters import AREAS, FILTER_LABELS, FILTER_OPTIONS, prepare_filters
 from .radar_cache import RadarCache
 from .event_query import query
-from .search import LABELS, OPTIONS, RATINGS, UNKNOWN
+from .search import RATINGS, UNKNOWN
 from .storage import Storage, read_snapshot
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -62,9 +61,10 @@ class Radar(Storage):
         return history
 
     def state(self, run=None, offset=0):
+        current = now()
         with self.db() as db:
             history = self.history_page(db, offset)
-            live, health, _ = catalog(db, now(), include_recent=True)
+            live, health, _ = catalog(db, current, include_recent=True)
             live, stats = consolidate(live, decisions(db))
             browsing = run is None
             if run is None:
@@ -83,13 +83,7 @@ class Radar(Storage):
         items = live if browsing else snapshot
         # Older snapshots already contain tags. Apply new scopes without rewriting stored runs.
         for item in items:
-            tags = item.get("tags", {})
-            cities = tags.get("city", [])
-            if cities:
-                groups = dict.fromkeys(
-                    group for city in cities for group in scopes(city)
-                )
-                tags["area"] = list(groups)
+            prepare_filters(item)
         return dict(
             history=history[:50],
             more=len(history) > 50,
@@ -104,12 +98,12 @@ class Radar(Storage):
             busy=self.busy.locked(),
             local=not os.getenv("RADAR_ORIGIN"),
             model=MODEL if os.getenv("ATOMENGINE_API_KEY") else None,
-            labels=LABELS,
+            labels=FILTER_LABELS,
             topicGroups=TOPIC_GROUPS,
-            options=dict(OPTIONS, area=AREA_OPTIONS),
+            options=dict(FILTER_OPTIONS, area=AREAS),
             ratings=RATINGS,
             unknown=UNKNOWN,
-            today=now().date().isoformat(),
+            today=current.date().isoformat(),
         )
 
     def configure(self, enabled, at, current, interval_minutes=0):

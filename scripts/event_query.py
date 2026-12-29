@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from itertools import islice
 
 from .conversation import MAX_TOPICS, TOPIC_ALIASES, search_terms, topic_key
-from .search import LABELS
+from .event_filters import FILTER_LABELS as LABELS, STATUSES
 
 
 def event_start(row):
@@ -23,10 +23,14 @@ def exchange_priority(row):
     )
 
 
+def status_of(row):
+    return "已结束" if row.get("ended") else "进行中"
+
+
 def collect_facets(facets, row, failed=None):
     # A row missing just one condition can supply choices only for that group.
     if failed is None or failed == "活动状态":
-        facets["status"].add("近30天已结束" if row.get("ended") else "未结束")
+        facets["status"].add(status_of(row))
     if failed is None or failed == "排除推广":
         facets["promotionFilter"].add("推广" if promoted(row["tags"]) else "非推广")
     if failed is None:
@@ -48,6 +52,10 @@ def query(rows, params):
     filters = params.get("filters", {})
     dates = params.get("dates", ["", ""])
     period = params.get("period", "全部")
+    if period == "未结束":
+        period = "进行中"
+    elif period == "近30天已结束":
+        period = "已结束"
     topics = params.get("topics", [])
     keyword = params.get("keyword", "")
     limit = params.get("limit", 30)
@@ -61,7 +69,7 @@ def query(rows, params):
         or not isinstance(sort, str)
         or type(limit) != int
         or not 1 <= limit <= 50000
-        or period not in ("全部", "未结束", "近30天已结束")
+        or period not in ("全部", *STATUSES)
         or any(key not in LABELS for key in filters)
         or any(
             not isinstance(v, list)
@@ -81,7 +89,7 @@ def query(rows, params):
 
     def misses(row):
         tags = row["tags"]
-        if period != "全部" and (period == "未结束") == row["ended"]:
+        if period != "全部" and status_of(row) != period:
             yield "活动状态"
         if params.get("exclude") and promoted(tags):
             yield "排除推广"

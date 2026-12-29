@@ -3,7 +3,7 @@
 import json
 import os
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from .discover import SITES, pages
 from .events import local
@@ -63,20 +63,29 @@ def expired(item, current):
         return False
     start = date.fromisoformat(item["date"])
     text = item["text"]
-    span = re.match(r"^\d+/\d+ 周.\s+(?:\d+:\d+\s*)?[–—-]\s*(\d+)/(\d+)", text)
+    span = re.match(
+        r"^\d+/\d+ 周.\s+(?:\d+:\d+\s*)?[–—-]\s*(\d+)/(\d+)(?:\s+(\d\d?:\d\d))?", text
+    )
     if span:
-        month, day = map(int, span.groups())
+        month, day = map(int, span.group(1, 2))
         try:
-            return date(start.year + (month < start.month), month, day) < current.date()
+            last_day = date(start.year + (month < start.month), month, day)
         except ValueError:
             return False
-    if start != current.date():
-        return start < current.date()
-    hours = re.fullmatch(r"(\d\d?:\d\d)[–-](\d\d?:\d\d)", item.get("time", ""))
-    if hours:
-        begin, end = (s.zfill(5) for s in hours.groups())
-        return begin < end <= current.strftime("%H:%M")
-    return False
+        end_time = span[3]
+    else:
+        last_day = start
+        end_time = None
+        hours = re.fullmatch(r"(\d\d?:\d\d)\s*[–—-]\s*(\d\d?:\d\d)", item.get("time") or "")
+        if hours:
+            begin, end = (s.zfill(5) for s in hours.groups())
+            if begin != end:
+                end_time = end
+                if end < begin:
+                    last_day += timedelta(days=1)
+    if last_day != current.date():
+        return last_day < current.date()
+    return bool(end_time and end_time.zfill(5) <= current.strftime("%H:%M"))
 
 
 def successful(record):

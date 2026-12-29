@@ -10,9 +10,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
 from .discover import NoRedirect
+from .event_filters import AREAS, FILTER_OPTIONS, REMOTE
 from .global_events import PLACES
 from .regions import (
-    AREA_OPTIONS,
     CITY_ALIASES,
     CITY_PROVINCE,
     PROVINCE_CITIES,
@@ -25,7 +25,8 @@ from .search_dates import PERIOD, date_range
 
 
 REGION_PATTERN = re.compile("|".join(sorted(PROVINCE_NAMES, key=len, reverse=True)))
-CITY_OPTIONS = list(dict.fromkeys([*PLACES, *CITY_PROVINCE]))
+LOCAL_PLACES = [city for city in PLACES if city not in REMOTE]
+CITY_OPTIONS = list(dict.fromkeys([*LOCAL_PLACES, *CITY_PROVINCE]))
 DIRECT_CITIES = {"上海", "北京", "天津", "重庆", "香港", "澳门"}
 REGION_GROUPS = {"江浙沪": ["江苏", "浙江", "上海"], "京津冀": ["北京", "天津", "河北"]}
 
@@ -116,10 +117,34 @@ def geography(query, changes):
         changes.update(city=[], area=["海外"])
 
 
+def presentation_filters(question):
+    changes = {}
+    if re.search("不限形式|形式不限|取消活动形式|不限线上线下|线上线下都行", question):
+        changes["format"] = []
+    elif "线上" in question or "线下" in question:
+        changes["format"] = [name for name in ("线上", "线下") if name in question]
+        if re.search("排除线上|不要线上|不看线上", question):
+            changes["format"] = ["线下"]
+        elif re.search("排除线下|不要线下|不看线下", question):
+            changes["format"] = ["线上"]
+    # Activity lifecycle is independent of the time-of-day facet.
+    for pattern, status in (
+        ("不限状态|状态不限|取消活动状态", "全部"),
+        ("(?:排除|不要|不看|去掉)(?:进行中|未结束)", "已结束"),
+        ("(?:排除|不要|不看|去掉)已结束|正在进行|进行中", "进行中"),
+        ("未结束|还没结束|尚未结束", "进行中"),
+        ("已结束|已经结束", "已结束"),
+    ):
+        if re.search(pattern, question):
+            changes["status"] = status
+            break
+    return changes
+
+
 def interpret(query, today):
     # Return only changed groups. A follow-up like “换成杭州” keeps other choices.
-    changes = {}
-    for key, labels in {"city": PLACES, **OPTIONS}.items():
+    changes = presentation_filters(query)
+    for key, labels in {"city": LOCAL_PLACES, **OPTIONS}.items():
         if key not in (
             "city",
             "tech",
@@ -209,14 +234,14 @@ def decode_plan(payload):
 
 def cloud_plan(question, context, today, storage=None):
     schema = dict(
-        city=PLACES,
-        area=AREA_OPTIONS,
-        **OPTIONS,
+        city=LOCAL_PLACES,
+        area=AREAS,
+        **FILTER_OPTIONS,
     )
     instruction = f"""你是全球活动检索器。中国范围包含港澳台。仅在用户明确指定地理范围时设置 area 或 city，未指定时不要默认筛选中国。今天为上海时间{today}。只输出一个 JSON 对象，不输出代码块。
 格式 {{"changes":{{}},"reply":"一句简短中文说明检索意图"}}。
 仅参考当前有效条件。补充或修改条件时保留未涉及组。明确重新搜索或发起独立新查询时在顶层加 "reset":true，并完整给出新条件。换城市、加条件、取消单个条件都不是重新搜索。
-省份和自治区用 area，清空 city，不得只选省会或代表城市。多个省份放在同一数组。地名不作关键词。明确指定城市时用 city，同时指定省份和城市时保留两者。
+线上或线下属于活动形式 format，不可当作城市、地区、关键词。省份和自治区用 area，清空 city，不得只选省会或代表城市。多个省份放在同一数组。地名不作关键词。明确指定城市时用 city，同时指定省份和城市时保留两者。
 近、最近、过去加数量表示向过去回溯，未来、接下来加数量表示从今天向未来查询，均含今天。一个月按30天，上个月、下个月按完整自然月。本周和本月从今天开始。日期范围与星期分开，周末仅用 day，除非指定哪一周。不限日期时清除 dates。
 changes 只包含本轮要更新的筛选组，同组多选为或，不同组为且。只用以下键和枚举数组 {json.dumps(schema, ensure_ascii=False)}。
 可另用 dates 指定开场日期闭区间 [YYYY-MM-DD,YYYY-MM-DD]，exclude 布尔值排除营销推广。
@@ -290,8 +315,8 @@ def failure_reason(exc):
 def validated_changes(result):
     allowed = dict(
         city=CITY_OPTIONS,
-        area=AREA_OPTIONS,
-        **OPTIONS,
+        area=AREAS,
+        **FILTER_OPTIONS,
     )
     changes = {}
     for key, values in result["changes"].items():
@@ -473,6 +498,11 @@ def stable_topics(question, changes):
         if not term:
             continue
         if not literal and (
+            ("format" in changes and term in ("线上", "线下", "线上活动", "线下活动"))
+            or ("status" in changes and "status" in presentation_filters(term))
+        ):
+            continue
+        if not literal and (
             AI_NAME.fullmatch(term.removesuffix("活动").strip())
             or province_of(term)
             or covered_by_categories(term, changes)
@@ -607,6 +637,7 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
             engine = "本地规则"
             break
 
+    changes.update(presentation_filters(question))
     region = geography(question, changes)
     if region:
         if changes.get("keywords"):

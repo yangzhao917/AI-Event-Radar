@@ -117,7 +117,7 @@ class RadarViews(unittest.TestCase):
         rows[2]["variants"] = []
         result = query(rows, dict(keyword="活动", topics=["Agent"], exclude=True, period="未结束"))
         self.assertEqual(result["facets"]["site"], ["3"])
-        self.assertEqual(set(result["facets"]["status"]), {"未结束", "近30天已结束"})
+        self.assertEqual(set(result["facets"]["status"]), {"进行中", "已结束"})
         self.assertEqual(set(result["facets"]["promotionFilter"]), {"推广", "非推广"})
         self.assertEqual(query(rows, {})["facets"], views(dict(self.data, items=rows))["discover"]["facets"])
 
