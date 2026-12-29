@@ -34,6 +34,14 @@ class DedupTests(unittest.TestCase):
         self.assertEqual(len(merged[0]["registrations"]), 2)
         self.assertEqual(merged[0]["tags"]["site"], ["a", "b"])
 
+    def test_modelscope_deadline_survives_merge(self):
+        deadline = "2026-12-28T17:00:00+08:00"
+        rows = [listing("联谱"), listing("魔搭社区", registrationDeadline=deadline)]
+        merged, _ = consolidate(rows, {})
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["registrationDeadline"], deadline)
+        self.assertEqual(merged[0]["date"], "2026-12-29")
+
     def test_distinct_sessions(self):
         for changes in [dict(city="上海"), dict(date="2026-12-30"), dict(time="14:00")]:
             self.assertFalse(candidates([listing("a"), listing("b", **changes)]))
