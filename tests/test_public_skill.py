@@ -1,6 +1,8 @@
 """Exercise the standalone installation example against a fixed public snapshot."""
 
 import io
+import runpy
+import tempfile
 import json
 import unittest
 from contextlib import redirect_stdout
@@ -11,6 +13,36 @@ from zipfile import ZipFile
 
 
 PUBLIC = Path(__file__).resolve().parents[1] / "skill-install" / "public"
+
+
+class SkillReleaseTests(unittest.TestCase):
+    def test_embedded_check_uses_manifest_only_for_current_install(self):
+        namespace = runpy.run_path(str(PUBLIC.parent / "update.py"))
+        checker = namespace["check"]
+        artifact = (PUBLIC / "SKILL.md").read_bytes()
+        manifest = (PUBLIC / "version.json").read_bytes()
+        version = json.loads(manifest)["version"]
+        embedded = artifact.split(b"# radar-update-start\n")[1].split(
+            b"# radar-update-end"
+        )[0]
+        self.assertEqual(embedded, (PUBLIC.parent / "update.py").read_bytes())
+        self.assertIn(f'version: "{version}"', artifact.decode())
+        self.assertIn(
+            f'version: "{version}"', (PUBLIC.parents[1] / "SKILL.md").read_text()
+        )
+        self.assertIn(version, (PUBLIC / "index.html").read_text())
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "ai-event-radar" / "SKILL.md"
+            target.parent.mkdir()
+            target.write_bytes(artifact)
+            with patch.dict(
+                checker.__globals__,
+                fetch=lambda name, limit: {"version.json": manifest}[name],
+            ):
+                self.assertEqual(checker(target), "current " + version)
+                target.write_bytes(artifact + b"local edits")
+                self.assertEqual(checker(target), "preserved")
+                self.assertTrue(target.read_bytes().endswith(b"local edits"))
 
 
 class PublicSkillTests(unittest.TestCase):

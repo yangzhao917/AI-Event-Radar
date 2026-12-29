@@ -11,3 +11,5 @@ pick.html
 !requirements-web.txt
 .venv/
 *.sqlite3*
+
+!skill-install/public/version.json

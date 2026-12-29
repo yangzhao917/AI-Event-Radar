@@ -95,6 +95,8 @@ npx -y skills@1.10.1 add https://radar.yangzhao.tech/skill/SKILL.md -g -a codex 
 
 安装后新建对话。若未识别技能，重启 Codex 后再试。
 
+从 1.0.1 开始，独立安装的 Skill 每次使用先检查[签名版本清单](https://radar.yangzhao.tech/skill/version.json)。无版本号的旧版需先手动更新一次。宿主需允许联网、运行 Python 3 与 OpenSSL 并写入技能目录。检查器只替换已知官方版本的单个文件，保留本地修改，不提权。只读时可使用已验签的本次会话版本，检查失败时继续使用本地规则。仓库版只检查线上查询规则，代码仍通过 Git 更新。
+
 > 用 $ai-event-radar 查未来两周香港、澳门和台北的 AI 技术活动。按日期排序，列出费用、报名要求和所有报名入口。
 
 ## 本地运行 Web 应用
