@@ -239,9 +239,10 @@ function syncDateButtons() {
 }
 // Group missing information for display while keeping source tags for queries.
 function filterLabel(group, value) {
-  return value === state.unknown || (group === "area" && value === "其他地区")
-    ? "其他"
-    : value;
+  if (value === state.unknown || value === "其他") return "其他";
+  if (group === "area" && value === "其他地区") return "其他";
+  if (group === "city" && /^(全国|中国|海外|港澳台|[A-Z]{2})$/.test(value)) return "其他";
+  return value;
 }
 function selectedLabels(group, values) {
   return [...new Set(values.map((value) => filterLabel(group, value)))];
@@ -274,6 +275,12 @@ function areaSelections(values) {
   return [...new Set(values.flatMap((value) =>
     value === "中国（含港澳台）" ? ["中国大陆", "港澳台"] : [value],
   ))];
+}
+
+function resolvePromotionFilters() {
+  if (!exclude) return;
+  if (filters.value) filters.value = filters.value.filter((v) => v !== "商业推广");
+  if (filters.promotion) filters.promotion = filters.promotion.filter((v) => v !== "高");
 }
 
 function optionSearch(label, buttons) {
@@ -429,6 +436,8 @@ function filterPanel(facets) {
           : selected
             ? choices.filter((v) => !values.includes(v))
             : [...choices, ...values];
+        if (!selected && ((name === "value" && option === "商业推广") ||
+            (name === "promotion" && option === "高"))) exclude = false;
         updateFilters();
       };
       buttons.append(button);
@@ -459,7 +468,11 @@ function filterPanel(facets) {
       }
       block.append(buttons);
     }
-    if (available.size || choices.length) (name in state.ratings ? more : panel).append(block);
+    // Missing location tags are valid for online events. Other groups always
+    // have at least one tag, so "其他" alone would be identical to "全部".
+    const unknownOnly = !locationFilter && !options.length && !choices.length;
+    if ((available.size || choices.length) && !unknownOnly)
+      (name in state.ratings ? more : panel).append(block);
     if (name === "fee") {
       const range = node("div", "", "group"),
         fields = node("div", "", "switches");
@@ -487,6 +500,7 @@ function filterPanel(facets) {
   check.checked = exclude;
   check.onchange = () => {
     exclude = check.checked;
+    resolvePromotionFilters();
     pageSize = 30;
     render();
   };
@@ -625,6 +639,7 @@ function restoreSearch() {
   });
   setDateRange(bounds, params.get("range"));
   exclude = params.get("exclude") === "1";
+  resolvePromotionFilters();
   const order = params.get("sort");
   sort.value = [...sort.options].some((o) => o.value === order) ? order : "date";
   keyword.value = (text.get("q") || "").slice(0, 500);
@@ -849,7 +864,8 @@ function eventCard(item, saved) {
   }
   const tags = node("div", "", "tags");
   const values = ["tech", "business", "kind", "fee", "access"]
-    .flatMap((k) => item.tags[k])
+    .flatMap((k) => k === "fee" && item.tags.fee.includes("免费") && item.tags.fee.includes("收费")
+      ? ["有免费和收费票"] : item.tags[k])
     .filter((v) => v !== state.unknown);
   if (item.priority >= 12 && item.reasons?.length)
     values.unshift("优先 · " + item.reasons.join(" / "));
@@ -1541,6 +1557,10 @@ $("#chat").onsubmit = guard(async (e) => {
       } else if (k === "exclude") exclude = v;
       else filters[k] = k === "area" ? areaSelections(v) : v;
     }
+    if (data.changes.exclude === undefined &&
+        (data.changes.value?.includes("商业推广") || data.changes.promotion?.includes("高")))
+      exclude = false;
+    resolvePromotionFilters();
     // A city refinement should keep its parent area, but switching provinces
     // must not leave a contradictory area in the shared search.
     if (data.changes.city?.length && filters.area?.length && !data.changes.area) {
