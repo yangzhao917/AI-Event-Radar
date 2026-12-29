@@ -2,6 +2,16 @@
 
 ## 线上查询与统计
 
+普通查询使用[在线版 Skill 的查询示例](../skill-install/public/SKILL.md#查询)。从雷达取 `GET /api/state?view=discover` 的 `today`、`labels`、`options`、`citiesByArea` 和 `topicGroups`。筛选用只读 `POST /api/events`，按 JSON 提交。示例查询湖北人工智能安全或灵巧手活动。
+
+```json
+{"filters":{"area":["湖北"]},"dates":["",""],"period":"全部","sort":"date","topics":["人工智能安全","灵巧手"],"expandTopics":true,"limit":30}
+```
+
+- 本周从今天到周日，下周从周一到周日，本月从今天到月底，日期闭区间。取消日期清空两端。原始条件按组维护，取消城市保留省份，明确切换到外省城市时移除冲突省份。零结果只建议放宽，不擅自改条件。
+- 不把“AI 活动”转为全选技术方向。技术分类用 `filters.tech`，同组满足任一项，不重复添加关键词。主题按首次出现顺序去重，最多 12 个，服务端每个最多扩展 4 个词。精确原词用 `expandTopics=false`。普通搜索词 `keyword` 按空白分词，需全部命中。
+- 展示用户主题、`total` 和已排序的 `items`，参考 `facets` 和 `alternatives` 做联动和放宽建议。分享链接在查询串里重复同组参数，用 `from`、`to` 保留日期，主题在片段里重复 `subject`，不扩展时用 `topic`，搜索框用 `q`。收藏和历史进度不写入链接。
+
 优先打开[活动雷达](https://radar.yangzhao.tech/)。做统计时只读一次公开接口，从同一批数据计算各项数字。以下命令输出未结束场次、各渠道覆盖场数和复核进度，不触发采集。
 
 ```sh

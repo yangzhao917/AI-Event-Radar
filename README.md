@@ -85,7 +85,7 @@ AI 活动雷达把多个平台的公开活动整理到一张列表里。你可�
 
 ## 在 AI 助手中查询
 
-通过[安装页](https://radar.yangzhao.tech/skill/)复制安装指令，或下载 ZIP。在线版 [Agent Skill](skill-install/public/SKILL.md) 只读[公开活动数据](https://radar.yangzhao.tech/api/state)，无需配置模型密钥或在本地采集。
+通过[安装页](https://radar.yangzhao.tech/skill/)复制安装指令，或下载 ZIP。在线版 [Agent Skill](skill-install/public/SKILL.md) 使用网页的只读筛选接口查询活动，支持多主题、连续追问及分享链接。统计时读取[公开快照](https://radar.yangzhao.tech/api/state)，无需配置模型密钥或在本地采集。
 
 使用 Codex 且已安装 Node.js 时，也可以运行以下命令。执行前请确认没有需要保留的同名技能。
 

@@ -1,0 +1,75 @@
+"""Exercise the standalone installation example against a fixed public snapshot."""
+
+import io
+import json
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+from zipfile import ZipFile
+
+
+PUBLIC = Path(__file__).resolve().parents[1] / "skill-install" / "public"
+
+
+class PublicSkillTests(unittest.TestCase):
+    def test_package_matches_installation(self):
+        with ZipFile(PUBLIC / "ai-event-radar.zip") as archive:
+            self.assertEqual(archive.namelist(), ["ai-event-radar/SKILL.md"])
+            self.assertEqual(
+                archive.read("ai-event-radar/SKILL.md"),
+                (PUBLIC / "SKILL.md").read_bytes(),
+            )
+
+    def setUp(self):
+        snapshot = dict(
+            today="2026-12-29",
+            activeChecked="test",
+            labels=dict(area="", city="", fee=""),
+            citiesByArea={"湖北": ["武汉", "襄阳"], "江苏": ["南京"]},
+            topicGroups=[["人工智能安全", "AI Safety"], ["灵巧手", "机器人灵巧手"]],
+        )
+
+        def respond(request, timeout):
+            path = urlsplit(request.full_url).path
+            if path == "/api/state":
+                return io.BytesIO(json.dumps(snapshot).encode())
+            self.assertEqual(path, "/api/events")
+            return io.BytesIO(
+                json.dumps(
+                    dict(items=[], total=0, body=json.loads(request.data))
+                ).encode()
+            )
+
+        source = (
+            (PUBLIC / "SKILL.md").read_text().split("```python\n")[1].split("\n```")[0]
+        )
+        env = {}
+        with patch("urllib.request.urlopen", respond), redirect_stdout(io.StringIO()):
+            exec(source, env)
+        self.search = env["search"]
+
+    def test_linked_filters(self):
+        c, r, _ = self.search(area=["湖北"], window="week", fee=["免费"])
+        self.assertEqual(r["body"]["dates"], ["2026-12-29", "2027-01-03"])
+        c, r, link = self.search(c, window="all", city=["武汉"])
+        self.assertEqual(r["body"]["dates"], ["", ""])
+        self.assertNotIn("from=", link)
+        _, r, _ = self.search(c, city=[])
+        self.assertEqual(r["body"]["filters"], {"area": ["湖北"], "fee": ["免费"]})
+        _, r, _ = self.search(c, city=["南京"], window="nextWeek")
+        self.assertNotIn("area", r["body"]["filters"])
+        self.assertEqual(r["body"]["dates"], ["2027-01-04", "2027-01-10"])
+
+    def test_subject_link_and_literal(self):
+        names = ["AI Safety", "灵巧手", "RAG"]
+        c, r, link = self.search(topics=names + ["人工智能安全"], keyword="A + B & #")
+        self.assertEqual(r["body"]["topics"], names)
+        self.assertTrue(r["body"]["expandTopics"])
+        self.assertEqual(
+            parse_qs(urlsplit(link).fragment), {"q": ["A + B & #"], "subject": names}
+        )
+        _, r, link = self.search(c, topics=["RAG"], literal=True, keyword="")
+        self.assertFalse(r["body"]["expandTopics"])
+        self.assertEqual(urlsplit(link).fragment, "topic=RAG")
