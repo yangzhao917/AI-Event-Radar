@@ -228,16 +228,56 @@ class TruncatedPlan(ValueError):
     pass
 
 
+class FilteredPlan(ValueError):
+    """The provider declined the response. Do not retry or parse its text."""
+
+
+class InvalidPlan(ValueError):
+    """Only pass fixed diagnostic labels here, never model output."""
+
+
 def decode_plan(payload):
-    choice = payload["choices"][0]
-    if choice.get("finish_reason") == "length":
+    choices = payload.get("choices") if isinstance(payload, dict) else None
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise InvalidPlan("模型未返回有效候选")
+    choice = choices[0]
+    reason = choice.get("finish_reason")
+    message = choice.get("message")
+    if reason == "content_filter" or (
+        isinstance(message, dict) and message.get("refusal")
+    ):
+        raise FilteredPlan()
+    if reason == "length":
         raise TruncatedPlan()
-    content = choice["message"]["content"]
-    result = json.loads(content[content.index("{") : content.rindex("}") + 1])
-    if not isinstance(result["changes"], dict) or not isinstance(result["reply"], str):
-        raise ValueError("invalid search plan")
+    if reason not in (None, "stop"):
+        raise InvalidPlan("模型未正常完成输出")
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, list):
+        content = "".join(
+            part["text"] for part in content
+            if isinstance(part, dict) and part.get("type") in ("text", "output_text")
+            and isinstance(part.get("text"), str)
+        )
+    if isinstance(content, dict):
+        result = content
+    else:
+        if not isinstance(content, str) or not content.strip():
+            raise InvalidPlan("模型返回空内容")
+        start = content.find("{")
+        if start < 0:
+            raise InvalidPlan("模型未返回 JSON 对象")
+        try:
+            result, end = json.JSONDecoder().raw_decode(content, start)
+        except json.JSONDecodeError as exc:
+            raise InvalidPlan("模型返回的 JSON 不完整或无效") from exc
+        if "{" in content[end:]:
+            raise InvalidPlan("模型返回了多份筛选方案")
+    if not isinstance(result.get("changes"), dict) or not isinstance(result.get("reply"), str):
+        raise InvalidPlan("模型筛选方案字段异常")
     if "keywords" in result and not isinstance(result["keywords"], list):
-        raise ValueError("invalid keywords")
+        raise InvalidPlan("模型关键词字段异常")
+    if "reset" in result and not isinstance(result["reset"], bool):
+        raise InvalidPlan("模型重置字段异常")
     validated_changes(result)
     return result
 
@@ -301,12 +341,18 @@ changes 只包含本轮要更新的筛选组，同组多选为或，不同组为
             ):
                 raise InputTooLong() from None
             raise
-        if isinstance(payload.get("usage"), dict):
+        if isinstance(payload, dict) and isinstance(payload.get("usage"), dict):
             usage.update(payload["usage"])
         return decode_plan(payload)
 
 
 def failure_reason(exc):
+    if isinstance(exc, FilteredPlan):
+        return "模型未提供筛选方案（内容过滤或拒答）"
+    if isinstance(exc, InvalidPlan):
+        return str(exc)
+    if isinstance(exc, json.JSONDecodeError):
+        return "模型接口响应不是有效 JSON"
     if isinstance(exc, TruncatedPlan):
         return "模型输出被截断"
     if isinstance(exc, HTTPError):
@@ -339,9 +385,12 @@ def validated_changes(result):
         elif key == "exclude" and isinstance(values, bool):
             changes[key] = values
         elif key == "dates" and isinstance(values, list) and len(values) == 2:
-            changes[key] = [
-                date.fromisoformat(v).isoformat() if v else "" for v in values
-            ]
+            try:
+                changes[key] = [
+                    date.fromisoformat(v).isoformat() if v else "" for v in values
+                ]
+            except (TypeError, ValueError) as exc:
+                raise InvalidPlan("模型日期字段异常") from exc
     keywords = result.get("keywords", result["changes"].get("keywords"))
     if isinstance(keywords, list):
         changes["keywords"] = [
@@ -601,6 +650,7 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
     )
     if restart:
         context = ""
+    filtered = False
     for attempt in (1, 2):
         try:
             result = (
@@ -624,11 +674,15 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
             TypeError,
             AttributeError,
         ) as exc:
+            filtered = isinstance(exc, FilteredPlan)
             reason = failure_reason(exc)
             missing_key = isinstance(exc, KeyError) and exc.args == (
                 "ATOMENGINE_API_KEY",
             )
-            retry = attempt == 1 and not isinstance(exc, OSError) and not missing_key
+            retry = (
+                attempt == 1 and not isinstance(exc, OSError)
+                and not filtered and not missing_key
+            )
             LOG.warning(
                 "搜索解析失败 attempt=%d retry=%s reason=%s type=%s",
                 attempt,
@@ -643,7 +697,10 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
                 changes["keywords"] = [question]
             if not changes and len(question) > 500:
                 return dict(error=reason + "，本地规则无法提取条件，请稍后再试。")
-            reply = reason + "，已用本地规则匹配，请核对筛选条件。"
+            if filtered:
+                reply = "已使用本地规则筛选。" if changes else "已保留当前条件。"
+            else:
+                reply = reason + "，已用本地规则匹配，请核对筛选条件。"
             engine = "本地规则"
             break
 
@@ -660,9 +717,11 @@ def plan_search(question, context, today, planner=cloud_plan, storage=None):
             ]
             if not changes["keywords"]:
                 del changes["keywords"]
+        names = "、".join(dict.fromkeys(region["area"] + region["city"]))
         if engine == MODEL:
-            names = "、".join(dict.fromkeys(region["area"] + region["city"]))
             reply = f"按{names}筛选活动。"
+        elif filtered:
+            reply = f"已用本地规则按{names}筛选活动。"
     before = changes.copy()
     normalized = unicodedata.normalize("NFKC", question)
     generic = general_ai_browse(normalized, changes)
