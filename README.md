@@ -150,6 +150,10 @@ npx -y skills@1.10.1 add https://radar.yangzhao.tech/skill/SKILL.md -g -a codex 
 
 活动页、管理后台和 Skill 安装页使用 [daisyUI](https://daisyui.com/)、Tailwind CSS 和 [Lucide](https://lucide.dev/)。样式和图标随项目发布，运行时无需访问外部 CDN。
 
+后端由 `scripts/webapp.py` 组装应用。`scripts/controllers/` 处理 HTTP 请求和响应，`scripts/services/` 负责业务规则和事务，`scripts/repositories/` 封装数据访问。保留原有 Flask 启动入口和 API 路径。
+
+前台源码位于 `ui/`，管理后台位于 `ui/admin/`。两者分别按 `pages/`、`components/`、`stores/`、`api/` 组织页面、组件、状态和请求。只改 JS 时可运行 `npm run build:js`，提交对应的 `web/app.js`、`web/member.js`、`web/admin.js` 构建产物，避免直接编辑产物。
+
 修改页面、组件类名或 `ui/` 中的主题与图标配置后，在仓库根目录执行 `npm ci` 和 `npm run build`。将生成的 `web/style.css`、`web/admin.css`、`web/radar.svg` 和 `skill-install/public/install.css` 随对应页面一起更新。直接使用已构建的文件运行网站无需安装 Node.js。
 
 ## 本地运行 Web 应用

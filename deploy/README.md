@@ -96,6 +96,7 @@ Luma 使用 scripts/registrations.py 中配置的 4 个公开主办方日历。�
 
 ## 行为统计维护
 
+- 发布 Web 应用时同步整个 `scripts/` Python 包（含 controllers、services、repositories 子包），在开发机执行 `npm ci && npm run build` 后同步 `web/` 构建产物。服务端无需 Node.js。
 - 同步部署 `web/telemetry.js`、活动首页、后台、`skill-install/public/`、`scripts/behavior.py`、`scripts/analytics.py`、`scripts/webapp.py` 和 Nginx 配置。启动时为 radar_actions 追加可空字段和索引，保留原有记录。应用及授信管理接口保持单 worker 部署。若已有旧版备份，回退时保留新增字段，通过显式列名写入旧事件。
 - 匿名浏览器标识在活动页与安装页共用，服务端只存散列。批次按访客、页面和序号去重，曝光按访客、页面和活动去重。活动名来自 known_urls，来源只存分类。访问来源可用 utm_source=wechat、github、baidu 等标记。没有可识别来源时归入直接或未知。
 - 卡片一半可见满 1 秒或收到主动操作即计曝光。按同页同场统计点击率。停留时长仅统计前台活跃时间，连续 60 秒无操作后暂停。滚动深度取页面最大滚动比例。列表页每 15 秒及切换至后台时回传进度。离开时的上报可能受浏览器限制。

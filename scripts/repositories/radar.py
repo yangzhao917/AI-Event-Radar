@@ -1,0 +1,119 @@
+"""Persistence for activity snapshots, scheduler claims and AI usage."""
+
+import json
+
+from ..catalog import catalog, record
+from ..dedup import decisions, review_table
+from ..storage import Storage, read_snapshot
+
+
+class RadarRepository(Storage):
+    def __init__(self, folder, dsn=None):
+        super().__init__(folder, dsn)
+        with self.db() as db:
+            review_table(db)
+
+    def save(self, result, reason):
+        with self.db() as db:
+            record(db, result, reason)
+
+    @staticmethod
+    def history_page(db, offset):
+        history = [
+            dict(row)
+            for row in db.execute(
+                "SELECT id,checked,reason,coverage,count,added,changed FROM runs ORDER BY id DESC LIMIT 51 OFFSET %s",
+                (offset,),
+            )
+        ]
+        for row in history:
+            row["coverage"] = json.loads(row["coverage"])
+        return history
+
+    def snapshot(self, current, run, offset):
+        with self.db() as db:
+            history = self.history_page(db, offset)
+            live, health, _ = catalog(db, current, include_recent=True)
+            known = decisions(db)
+            browsing = run is None
+            if run is None:
+                latest = db.execute(
+                    "SELECT id FROM runs WHERE count>0 ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+                run = latest["id"] if latest else None
+            result = db.execute(
+                "SELECT items,checked FROM runs WHERE id=%s", (run,)
+            ).fetchone()
+
+            snapshot = (
+                read_snapshot(db, result["items"]) if not browsing and result else []
+            )
+            timer = dict(db.execute("SELECT * FROM timer").fetchone())
+
+        return history, live, health, known, run, result, snapshot, timer
+
+    def current_rows(self, current):
+        with self.db() as db:
+            return catalog(db, current, include_recent=True)[0]
+
+    def latest(self):
+        with self.db() as db:
+            return db.execute("SELECT max(id) AS latest FROM runs").fetchone()["latest"]
+
+    def configure(self, enabled, at, last, interval_minutes, current):
+        with self.db() as db:
+            db.execute(
+                """UPDATE timer SET enabled=%s, at=%s, last=%s, interval_minutes=%s,
+                next_due=CASE WHEN enabled=1 AND interval_minutes=%s AND %s=1 THEN next_due ELSE %s END
+                WHERE id=1""",
+                (
+                    int(enabled),
+                    at,
+                    last,
+                    interval_minutes,
+                    interval_minutes,
+                    int(enabled),
+                    int(current.timestamp()) if enabled and interval_minutes else 0,
+                ),
+            )
+
+    def claim(self, scheduled):
+        day = scheduled.date().isoformat()
+        with self.db() as db:
+            # Atomically claim one run. Skip missed intervals after downtime.
+            stamp = int(scheduled.timestamp())
+            timer = db.execute("SELECT * FROM timer WHERE id=1").fetchone()
+            interval = timer["interval_minutes"] * 60
+            deadline = timer["next_due"]
+            next_due = (
+                stamp + interval - (stamp - deadline) % interval if interval else 0
+            )
+            due = db.execute(
+                """UPDATE timer SET last=%s,next_due=%s
+                WHERE id=1 AND enabled=1 AND interval_minutes=%s AND next_due=%s AND (
+                (interval_minutes=0 AND at<=%s AND last<%s) OR
+                (interval_minutes>0 AND next_due<=%s))""",
+                (
+                    day,
+                    next_due,
+                    timer["interval_minutes"],
+                    deadline,
+                    scheduled.strftime("%H:%M"),
+                    day,
+                    stamp,
+                ),
+            )
+
+            return bool(due.rowcount)
+
+    def reserve_chat(self, today, limit):
+        with self.db() as db:
+            db.execute(
+                "INSERT INTO usage VALUES(%s,0) ON CONFLICT DO NOTHING",
+                (today.isoformat(),),
+            )
+            changed = db.execute(
+                "UPDATE usage SET calls=calls+1 WHERE day=%s AND calls<%s",
+                (today.isoformat(), limit),
+            )
+            return bool(changed.rowcount)
