@@ -23,6 +23,10 @@ def build():
     skill = PUBLIC / "SKILL.md"
     manifest = PUBLIC / "version.json"
     text = skill.read_text(encoding="utf-8")
+    prefix, tail = text.split("# radar-signup-start\n")
+    _, suffix = tail.split("# radar-signup-end")
+    helper = (ROOT / "signup.py").read_text(encoding="utf-8")
+    text = prefix + "# radar-signup-start\n" + helper + "# radar-signup-end" + suffix
     start, end = "# radar-update-start\n", "# radar-update-end"
     before, block = text.split(start)
     _, after = block.split(end)

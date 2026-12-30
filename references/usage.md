@@ -84,3 +84,12 @@ python3 "$R/scripts/search.py" current.json --business 企业落地 --kind 工�
 ```json
 {"facets":{"tech":["Agent","大模型"],"access":["审核制"],"depth":["高"],"speakers":["中"],"networking":["高"],"promotion":["低"]}}
 ```
+
+## 单场报名
+
+按[报名规则](../skill-install/public/SKILL.md#单场报名)核对原始活动和免费场次。仓库版可在独立 Python 环境安装 `python3 -m pip install playwright keyring`，已有 Chrome 可直接使用，也可运行 `python3 -m playwright install chromium`。仅查询无需这些依赖。
+
+- `python3 -I skill-install/signup.py inspect --url "$url"` 只检查公开表单。
+- `python3 -I skill-install/signup.py register --url "$url" --event "$event" --date "$date"` 打开本地窗口。日期为开场日 YYYY-MM-DD。请在活动页和确认页间切换，确认前可以取消。关闭窗口后独立会话结束。
+- `profile` 编辑系统凭据库中的报名资料，`forget` 删除这些资料，不撤销第三方报名。仅填写识别出的空白字段。
+- 提交前在 `~/.local/state/ai-event-radar/` 按域名、路径、日期的摘要记录状态，不存表单内容。同一路径同一天只尝试一次，可能拦截共用入口的其他活动。不同入口或设备无法共享记录，请先查平台。结果不明时不要重试。
