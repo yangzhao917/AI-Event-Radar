@@ -63,8 +63,11 @@ def personal_query(api, body, mode):
             break
         if not page["items"] or offset > 50000:
             raise ValueError("查询结果不完整，请缩小范围")
-        previous = page["items"][-1]["url"]
+        previous = page["items"][-1]
         page = api("/api/events", {**request, "offset": offset})
-        if page["total"] != total or page.get("previousUrl") != previous:
+        same = (page["previousEventId"] == previous["eventId"]
+                if previous.get("eventId") and page.get("previousEventId")
+                else page.get("previousUrl") == previous["url"])
+        if page["total"] != total or not same:
             raise ValueError("数据批次已变化，请重新查询")
     return {**result, "items": items, "total": matched, "publicTotal": total}

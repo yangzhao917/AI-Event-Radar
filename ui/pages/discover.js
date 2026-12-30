@@ -114,6 +114,7 @@ function clearConditions() {
   browse.expandTopics = false;
   browse.exclude = false;
   keyword.value = "";
+  browse.manualOrder = false;
   sort.value = "date";
 }
 
@@ -301,6 +302,7 @@ async function render(initial = false, mode = null) {
       browse.topics = browse.topics.filter((word) =>
         group ? topicGroup(word) !== group : topicKey(word) !== topicKey(label),
       );
+      if (!browse.manualOrder && !browse.topics.length && !keyword.value.trim()) sort.value = "date";
       updateFilters();
     };
     chosen.append(remove);
@@ -375,6 +377,7 @@ async function load() {
   browse.data = data;
   if (firstView && ["discover", "saved"].includes(browse.tab)) {
     const restored = restoreSearch(() => source(favorites), setDateRange);
+    browse.manualOrder = Boolean(restored.order);
     sort.value = [...sort.options].some((o) => o.value === restored.order)
       ? restored.order
       : "date";

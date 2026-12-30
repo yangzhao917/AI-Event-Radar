@@ -8,6 +8,7 @@ from collections import defaultdict
 from itertools import combinations
 
 from .conversation import MODEL
+from .event_quality import link_rank, canonical, public_url
 
 
 def norm(value):
@@ -121,13 +122,19 @@ def candidates(rows):
         if len(ids) < 2:
             continue
         features = {i: evidence(rows[i]) for i in ids}
+        urls = {i: canonical(rows[i]["url"]) for i in ids}
         descriptions = {i: norm(rows[i]["text"][:110]) for i in ids}
         for i, j in combinations(ids, 2):
             # Different Kaggle URLs identify distinct contests, even for shared titles.
-            if rows[i]["tags"]["site"][0] == rows[j]["tags"]["site"][0] == "Kaggle":
+            if urls[i] != urls[j] and rows[i]["tags"]["site"][0] == rows[j]["tags"]["site"][0] == "Kaggle":
                 continue
             a, b = features[i], features[j]
-            verdict = compare(a, b, (descriptions[i], descriptions[j]))
+            if urls[i] == urls[j] and None not in (a[4], b[4]) and a[4] != b[4]:
+                continue
+            if urls[i] == urls[j]:
+                verdict = "rule"
+            else:
+                verdict = compare(a, b, (descriptions[i], descriptions[j]))
             if not verdict:
                 continue
             key = MODEL + "/event-v1/" + "/".join(sorted([a[-1], b[-1]]))
@@ -267,6 +274,7 @@ def combine(items):
             minutes(x) is not None,
             bool(x.get("title")),
             len(x["text"]),
+            x["url"],
         ),
     )
     result = dict(primary)
@@ -286,8 +294,12 @@ def combine(items):
         for source in row.get("signupSources", []):
             sources[source["url"]] = dict(name=source["name"], url=source["url"])
         for signup in row.get("registrations", []):
-            registrations[signup["url"]] = signup
-        if row.get("registration") and row["registration"] not in registrations:
+            if public_url(signup.get("url")):
+                signup = dict(signup, stale=bool(row.get("stale") or signup.get("stale")))
+                old = registrations.get(signup["url"])
+                if not old or link_rank(signup) > link_rank(old):
+                    registrations[signup["url"]] = signup
+        if public_url(row.get("registration")) and row["registration"] not in registrations:
             url = row["registration"]
             registrations[url] = dict(
                 name="活动行" if "huodongxing.com/" in url else "Luma",

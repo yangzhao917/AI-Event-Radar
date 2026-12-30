@@ -141,7 +141,7 @@ def run(browser):
                 """el => [el, el.querySelector('select'), el.querySelector('.search')]
                     .map(node => node.getBoundingClientRect().toJSON())"""
             )
-            assert order["height"] >= 40 and order["width"] >= 120, (width, order, heading)
+            assert round(order["height"], 3) >= 40 and round(order["width"], 3) >= 120, (width, order, heading)
             assert order["y"] == heading["y"], (width, order, heading)
             assert search["y"] >= order["y"] + order["height"]
             assert search["width"] == heading["width"]
@@ -285,7 +285,7 @@ def run(browser):
         rows.append(dict(rows[0], tags=tags, url="https://example.org/" + city))
     page = open_page(BASE, 1280)
     expect(page.get_by_label("排序").locator("option")).to_have_text(
-        ["日期优先", "近期交流优先", "最新收录"]
+        ["日期优先", "相关优先", "近期交流优先", "最新收录"]
     )
     for label in ("人工评级", "活动特点", "技术深度", "嘉宾质量", "人脉价值", "商业推广程度"):
         expect(page.locator("#filters").get_by_text(label, exact=True)).to_have_count(0)

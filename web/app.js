@@ -219,7 +219,7 @@
     if (browse.dateShortcut && browse.dateShortcut !== "all")
       params.set("range", browse.dateShortcut);
     if (browse.exclude) params.set("exclude", "1");
-    if (sort2 !== "date") params.set("sort", sort2);
+    if (sort2 !== "date" || browse.manualOrder) params.set("sort", sort2);
     if (keyword2) text.set("q", keyword2);
     for (const topic of browse.topics) text.append(browse.expandTopics ? "subject" : "topic", topic);
     const view = {
@@ -321,10 +321,13 @@
   function source(favorites2) {
     if (browse.tab !== "saved") return browse.data.items;
     const current = /* @__PURE__ */ new Map();
-    for (const row of browse.data.items) for (const url of sourceUrls(row)) current.set(url, row);
+    for (const row of browse.data.items) {
+      if (row.eventId) current.set(row.eventId, row);
+      for (const url of sourceUrls(row)) current.set(url, row);
+    }
     return [
       ...new Set(
-        [...favorites2().values()].reverse().map((row) => current.get(row.url) || savedLocation(row))
+        [...favorites2().values()].reverse().map((row) => current.get(row.eventId) || current.get(row.url) || savedLocation(row))
       )
     ];
   }
@@ -341,8 +344,15 @@
     return Number(!!a.ended) - Number(!!b.ended) || domestic(b) - domestic(a) || (a.ended ? 0 : (b.priority ?? 0) - (a.priority ?? 0));
   }
   function results(favorites2, keyword2, order) {
-    const terms = browse.expandTopics ? browse.topics.flatMap((label) => topicGroup(label) || [label]) : browse.topics;
-    const words = keyword2.toLowerCase().trim().split(/\s+/);
+    const labels = /* @__PURE__ */ new Map();
+    for (const topic of browse.topics) {
+      const group = browse.expandTopics && topicGroup(topic) || [topic];
+      labels.set(topicKey(group[0]), group.map(topicKey));
+    }
+    const groups = [...labels.values()];
+    const words = [...new Set(topicKey(keyword2).split(" ").filter(Boolean))];
+    const scores = /* @__PURE__ */ new Map();
+    const contains = (text, term) => /^[a-z]{2,4}$/.test(term) ? new RegExp("(^|[^a-z0-9])" + term + "(?![a-z0-9])").test(text) : text.includes(term);
     const active = Object.entries(browse.filters).filter(([, values]) => values.length);
     const facets = {};
     function include(key, values) {
@@ -352,9 +362,20 @@
     const rows = source(favorites2).filter((item) => {
       if (browse.dates[0] && (!item.date || item.date < browse.dates[0]) || browse.dates[1] && (!item.date || item.date > browse.dates[1]))
         return false;
-      const text = [item.text, item.title, item.organizer, item.venue, ...item.variants || []].filter(Boolean).join(" ").toLowerCase();
-      if (terms.length && !terms.some((word) => text.includes(word.toLowerCase()))) return false;
-      if (!words.every((word) => text.includes(word))) return false;
+      const title = topicKey(item.title || "");
+      const text = topicKey(
+        [title, item.text, item.organizer, item.venue, ...item.variants || []].filter(Boolean).join(" ")
+      );
+      const matches = groups.filter((group) => group.some((term) => contains(text, term)));
+      if (groups.length && !matches.length) return false;
+      if (!words.every((word) => contains(text, word))) return false;
+      scores.set(
+        item,
+        [...matches, ...words.map((word) => [word])].reduce(
+          (score, group) => score + (group.some((term) => contains(title, term)) ? 4 : 1),
+          0
+        )
+      );
       const promoted = item.tags.value?.includes("商业推广") || item.tags.promotion?.includes("高");
       const failed = active.filter(
         ([key, values]) => !values.some((value) => item.tags[key]?.includes(value))
@@ -370,7 +391,11 @@
       return true;
     });
     rows.sort(latestFirst);
-    if (order === "priority") rows.sort(exchangePriority);
+    if (order === "relevance" && (words.length || groups.length))
+      rows.sort(
+        (a, b) => Number(!!a.ended) - Number(!!b.ended) || scores.get(b) - scores.get(a) || Number(!!a.stale) - Number(!!b.stale)
+      );
+    else if (order === "priority") rows.sort(exchangePriority);
     else if (order === "new")
       rows.sort((a, b) => Number(b.change === "新增") - Number(a.change === "新增"));
     return {
@@ -423,6 +448,7 @@
         node("span", "周" + "日一二三四五六"[(/* @__PURE__ */ new Date(item.date + "T00:00:00Z")).getUTCDay()])
       );
     else date.append(icon("calendar"), node("span", "待定"));
+    if (item.eventId) card.dataset.eventId = item.eventId;
     const link = node("a", item.title || item.text.slice(0, 65));
     link.href = item.url;
     countClick2(link, item, ["活动行", "Luma"].includes(item.tags.site[0]) ? "signup" : "open");
@@ -480,7 +506,11 @@
         checked: item.linkChecked
       }
     ] : []);
+    const closed = item.ended || ["deadline", "ended"].includes(item.signupStatus);
+    if (item.signupStatus === "deadline")
+      meta.append(node("span", "报名已截止", "warning"));
     for (const [i, entry] of signups.entries()) {
+      if (closed || !/^https?:\/\//i.test(entry.url)) continue;
       const signup = node(
         "a",
         entry.name + "报名" + (signups.length > 1 ? " " + (i + 1) : "") + " ↗"
@@ -555,7 +585,7 @@
     if (loaded >= total || !loaded) return;
     const request = new AbortController();
     let offset = loaded;
-    let lastUrl = rows[offset - 1].url;
+    let last = rows[offset - 1];
     let busy2 = false;
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -590,7 +620,8 @@
           );
           if (request.signal.aborted) return;
           if (!Object.hasOwn(page, "previousUrl")) throw Error("分页数据不完整");
-          if (page.total !== total || page.previousUrl !== lastUrl) {
+          const shifted = last.eventId && page.previousEventId ? page.previousEventId !== last.eventId : page.previousUrl !== last.url;
+          if (page.total !== total || shifted) {
             return reload();
           }
           items = page.items;
@@ -600,7 +631,7 @@
         if (!items.length) return stop();
         append(items, offset + items.length);
         offset += items.length;
-        lastUrl = items.at(-1).url;
+        last = items.at(-1);
         if (offset >= total) stop();
         else observer.observe(more);
       } catch (error) {
@@ -1163,6 +1194,7 @@
     browse.expandTopics = false;
     browse.exclude = false;
     keyword.value = "";
+    browse.manualOrder = false;
     sort.value = "date";
   }
   function reset() {
@@ -1321,6 +1353,7 @@
         browse.topics = browse.topics.filter(
           (word) => group ? topicGroup(word) !== group : topicKey(word) !== topicKey(label)
         );
+        if (!browse.manualOrder && !browse.topics.length && !keyword.value.trim()) sort.value = "date";
         updateFilters();
       };
       chosen.append(remove);
@@ -1385,6 +1418,7 @@
     browse.data = data;
     if (firstView && ["discover", "saved"].includes(browse.tab)) {
       const restored = restoreSearch(() => source(favorites), setDateRange);
+      browse.manualOrder = Boolean(restored.order);
       sort.value = [...sort.options].some((o) => o.value === restored.order) ? restored.order : "date";
       keyword.value = restored.keyword;
     } else setDateRange(browse.dates, browse.dateShortcut);
@@ -1574,13 +1608,19 @@
   compact.onchange = () => toggleFilters(compact.matches);
   $("#filterTitle").append(icon("down"));
   $("#filterTitle").onclick = () => toggleFilters(!$("#filters").hidden);
+  function matchOrder() {
+    if (browse.manualOrder) return;
+    sort.value = keyword.value.trim() || browse.topics.length ? "relevance" : "date";
+  }
   keyword.oninput = () => {
+    matchOrder();
     browse.pageSize = PAGE_SIZE;
     saveSearchState2();
     cancelKeywordSearch();
     scheduleKeywordSearch();
   };
   sort.onchange = () => {
+    browse.manualOrder = true;
     browse.pageSize = PAGE_SIZE;
     render();
   };
@@ -1629,6 +1669,7 @@
           browse.expandTopics = Boolean(data.topicLabels?.length);
           browse.topics = browse.expandTopics ? data.topicLabels : v;
           keyword.value = "";
+          matchOrder();
         } else if (k === "exclude") browse.exclude = v;
         else browse.filters[k] = k === "area" ? areaSelections(v) : v;
       }

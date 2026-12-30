@@ -8,9 +8,10 @@
 普通查询使用[在线版 Skill 的查询示例](../skill-install/public/SKILL.md#查询)。从雷达取 `GET /api/state?view=discover` 的 `today`、`labels`、`options`、`citiesByArea` 和 `topicGroups`。筛选用只读 `POST /api/events`，按 JSON 提交。示例查询湖北人工智能安全或灵巧手活动。
 
 ```json
-{"filters":{"area":["湖北"]},"dates":["",""],"period":"全部","sort":"date","topics":["人工智能安全","灵巧手"],"expandTopics":true,"limit":30}
+{"filters":{"area":["湖北"]},"dates":["",""],"period":"全部","sort":"relevance","topics":["人工智能安全","灵巧手"],"expandTopics":true,"limit":30}
 ```
 
+- 主题或关键词检索默认用 `sort="relevance"`，明确日期优先时用 `sort="date"`。同一开场日跨页比对优先看 `eventId` 和 `previousEventId`，旧数据回退到 URL。
 - 顶层 `period` 对应活动状态，取「全部」「进行中」「已结束」。进行中包括尚未开场的活动。开场时段用 `filters.period`，例如 `["晚上"]`。活动形式用 `filters.format`，例如 `["线上"]`。混合活动含两个标签，选择两种形式表示并集。
 - 城市下拉只列具体城市。省份及大范围用 `filters.area`。「中国」和「全国」用 `["中国大陆","港澳台"]`，单独指定中国大陆、港澳台或海外只传对应项。切换地区清空旧城市，同时指定省市则保留两者。只取消地区不清空城市。不要把线上当作城市或省份。
 - 本周从今天到周日，下周从周一到周日，本月从今天到月底，日期闭区间。取消日期清空两端。原始条件按组维护，取消城市保留地区，明确切换到外省城市时移除冲突省份。零结果只建议放宽，不擅自改条件。

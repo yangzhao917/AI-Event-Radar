@@ -6,7 +6,7 @@ from itertools import islice
 
 from .event_filters import FILTER_LABELS as LABELS
 from .event_filters import STATUSES
-from .search_topics import MAX_TOPICS, TOPIC_ALIASES, search_terms, topic_key
+from .search_topics import MAX_TOPICS, TOPIC_ALIASES, match_score, topic_key
 
 
 def event_start(row):
@@ -92,12 +92,17 @@ def query(rows, params):
     ):
         raise ValueError("筛选条件无效")
     choices = {k: set(v) for k, v in filters.items() if v}
-    words = keyword.lower().split()
-    if params.get("expandTopics") is True:
-        if len(topics) > MAX_TOPICS:
-            raise ValueError("主题数量过多")
-        topics = search_terms([TOPIC_ALIASES.get(topic_key(t), (t,)) for t in topics])
-    topics = [s.lower() for s in topics]
+    words = list(dict.fromkeys(topic_key(keyword).split()))
+    expand = params.get("expandTopics") is True
+    if expand and len(topics) > MAX_TOPICS:
+        raise ValueError("主题数量过多")
+    groups = {}
+    for label in topics:
+        term = topic_key(label)
+        if term:
+            aliases = TOPIC_ALIASES.get(term) if expand else None
+            groups[tuple(map(topic_key, aliases)) if aliases else (term,)] = None
+    scores = {}
 
     def misses(row):
         tags = row["tags"]
@@ -113,23 +118,13 @@ def query(rows, params):
         for key, selected in choices.items():
             if selected.isdisjoint(tags.get(key, [])):
                 yield key
-        if words or topics:
-            text = " ".join(
-                filter(
-                    None,
-                    [
-                        row["text"],
-                        row.get("title"),
-                        row.get("organizer"),
-                        row.get("venue"),
-                        *row.get("variants", []),
-                    ],
-                )
-            ).lower()
-            if not all(w in text for w in words):
+        if words or groups:
+            keyword_ok, topic_ok, score = match_score(row, words, groups)
+            if not keyword_ok:
                 yield "搜索框关键词"
-            if topics and not any(w in text for w in topics):
+            if not topic_ok:
                 yield "对话主题"
+            scores[id(row)] = score
 
     found = []
     alternatives = Counter()
@@ -147,16 +142,20 @@ def query(rows, params):
                 alternatives[LABELS.get(key, key)] += 1
     # Stable grouping keeps the latest start first within each group.
     found.sort(key=event_start, reverse=True)
-    if sort == "priority":
+    if sort in ("", "relevance") and (words or groups):
+        found.sort(key=lambda r: (bool(r.get("ended")), -scores[id(r)], bool(r.get("stale"))))
+    elif sort == "priority":
         found.sort(key=exchange_priority)
     elif sort == "new":
         found.sort(key=lambda r: r.get("change") != "新增")
-    elif sort and sort != "date":
+    elif sort and sort not in ("date", "relevance"):
         found.sort(key=lambda r: sort not in r["tags"]["value"])
     result = dict(items=found[offset : offset + limit], total=len(found), facets=facet_options(facets))
     if offset:
         # Detect a shifted page boundary after a background collection.
         result["previousUrl"] = found[offset - 1]["url"] if offset <= len(found) else None
+        if offset <= len(found) and found[offset - 1].get("eventId"):
+            result["previousEventId"] = found[offset - 1]["eventId"]
     if not found:
         result["alternatives"] = [
             dict(label=label, count=count)

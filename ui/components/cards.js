@@ -49,6 +49,7 @@ function eventCard(
       node("span", "周" + "日一二三四五六"[new Date(item.date + "T00:00:00Z").getUTCDay()]),
     );
   else date.append(icon("calendar"), node("span", "待定"));
+  if (item.eventId) card.dataset.eventId = item.eventId;
   const link = node("a", item.title || item.text.slice(0, 65));
   link.href = item.url;
   countClick(link, item, ["活动行", "Luma"].includes(item.tags.site[0]) ? "signup" : "open");
@@ -116,7 +117,11 @@ function eventCard(
           },
         ]
       : []);
+  const closed = item.ended || ["deadline", "ended"].includes(item.signupStatus);
+  if (item.signupStatus === "deadline")
+    meta.append(node("span", "报名已截止", "warning"));
   for (const [i, entry] of signups.entries()) {
+    if (closed || !/^https?:\/\//i.test(entry.url)) continue;
     const signup = node(
       "a",
       entry.name + "报名" + (signups.length > 1 ? " " + (i + 1) : "") + " ↗",

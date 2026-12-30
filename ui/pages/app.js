@@ -109,7 +109,13 @@ $("#filterTitle").append(icon("down"));
 
 $("#filterTitle").onclick = () => toggleFilters(!$("#filters").hidden);
 
+function matchOrder() {
+  if (browse.manualOrder) return;
+  sort.value = keyword.value.trim() || browse.topics.length ? "relevance" : "date";
+}
+
 keyword.oninput = () => {
+  matchOrder();
   browse.pageSize = PAGE_SIZE;
   saveSearchState();
   cancelKeywordSearch();
@@ -117,6 +123,7 @@ keyword.oninput = () => {
 };
 
 sort.onchange = () => {
+  browse.manualOrder = true;
   browse.pageSize = PAGE_SIZE;
   render();
 };
@@ -172,6 +179,7 @@ $("#chat").onsubmit = guard(async (e) => {
         browse.expandTopics = Boolean(data.topicLabels?.length);
         browse.topics = browse.expandTopics ? data.topicLabels : v;
         keyword.value = "";
+        matchOrder();
       } else if (k === "exclude") browse.exclude = v;
       else browse.filters[k] = k === "area" ? areaSelections(v) : v;
     }

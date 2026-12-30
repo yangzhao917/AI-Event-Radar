@@ -71,6 +71,10 @@ def snapshot(row):
         )
         if isinstance(row.get(k), str)
     }
+    if isinstance(row.get("eventId"), str) and re.fullmatch(r"evt_[a-f0-9]{32}", row["eventId"]):
+        data["eventId"] = row["eventId"]
+    if row.get("signupStatus") in ("deadline", "ended", "stale", "unknown"):
+        data["signupStatus"] = row["signupStatus"]
     data.setdefault("text", data.get("title", ""))
     if row.get("date"):
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data.get("date", "")):
@@ -131,6 +135,8 @@ def merge(rows, additions, remove):
         urls = aliases(item)
         if urls & remove:
             continue
+        if item.get("eventId"):
+            urls.add(item["eventId"])
         previous = {owner[url] for url in urls if url in owner}
         for key in previous:
             urls.update(result.pop(key)[1])

@@ -232,10 +232,17 @@ export function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage,
             saved && bookmarkImports.job(scope) && matches(row, guest())
               ? bookmarkImports.batch(scope)
               : null;
+          const remove = sourceUrls(row);
+          if (saved && row.eventId) {
+            for (const savedRow of items().values()) {
+              if (savedRow.eventId === row.eventId && !remove.includes(savedRow.url))
+                remove.push(savedRow.url);
+            }
+          }
           const result = await api("member/favorites", {
             ...sent,
             scope,
-            ...(saved ? { remove: sourceUrls(row) } : { add: [row] }),
+            ...(saved ? { remove } : { add: [row] }),
           });
           bookmarkImports.finish(result, sent);
           apply(result);
@@ -250,7 +257,11 @@ export function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage,
         if (saved) {
           const aliases = new Set(sourceUrls(row));
           for (const [url, other] of local)
-            if (sourceUrls(other).some((link) => aliases.has(link))) local.delete(url);
+            if (
+              (row.eventId && row.eventId === other.eventId) ||
+              sourceUrls(other).some((link) => aliases.has(link))
+            )
+              local.delete(url);
         } else local.set(row.url, row);
         localStorage.setItem(key, JSON.stringify([...local]));
         if (!saved && !button.hidden && !sessionStorage.getItem("radarBookmarkHint")) {

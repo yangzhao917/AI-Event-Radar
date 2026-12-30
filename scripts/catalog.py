@@ -221,7 +221,7 @@ def record(db, result, reason, legacy=None):
     return run
 
 
-def catalog(db, current, include_recent=False):
+def catalog(db, current, include_recent=False, dead=()):
     cache = {r["page"]: r for r in db.execute("SELECT * FROM page_cache")}
     health = []
     unique = {}
@@ -261,6 +261,8 @@ def catalog(db, current, include_recent=False):
             )
         )
         for item in records:
+            if item["url"] in dead or item.get("sourceUrl") in dead:
+                continue
             item.update(lastSuccess=cached["checked"], stale=stale)
             if item.get("sourceUrl"):
                 signups.setdefault(item["url"], []).append(item)
@@ -285,7 +287,11 @@ def catalog(db, current, include_recent=False):
         for entry in matched:
             source = entry["sourceUrl"]
             other = aliases[source]
-            key = (tuple(other["tags"]["city"]), other.get("date"))
+            # Reused sign-up pages may cover multiple sessions on the same day.
+            clock = re.match(r"^(\d{1,2}:\d{2})", other.get("time") or "")
+            key = (tuple(other["tags"]["city"]), other.get("date"),
+                   clock[1].zfill(5) if clock else None,
+                   (other.get("title") or other["text"]) if not other.get("date") else None)
             original = representatives.setdefault(key, other)
             original.setdefault("registration", link)
             original.setdefault("linkChecked", entry["linkChecked"])

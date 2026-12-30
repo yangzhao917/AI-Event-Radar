@@ -1,5 +1,5 @@
 import { remoteLocations, browse } from "./browse.js";
-import { topicGroup } from "./search.js";
+import { topicGroup, topicKey } from "./search.js";
 
 import { rankedFilters } from "./filters.js";
 
@@ -47,10 +47,15 @@ function savedLocation(row) {
 function source(favorites) {
   if (browse.tab !== "saved") return browse.data.items;
   const current = new Map();
-  for (const row of browse.data.items) for (const url of sourceUrls(row)) current.set(url, row);
+  for (const row of browse.data.items) {
+    if (row.eventId) current.set(row.eventId, row);
+    for (const url of sourceUrls(row)) current.set(url, row);
+  }
   return [
     ...new Set(
-      [...favorites().values()].reverse().map((row) => current.get(row.url) || savedLocation(row)),
+      [...favorites().values()]
+        .reverse()
+        .map((row) => current.get(row.eventId) || current.get(row.url) || savedLocation(row)),
     ),
   ];
 }
@@ -76,10 +81,18 @@ function exchangePriority(a, b) {
 
 function results(favorites, keyword, order) {
   // Saved events and history snapshots are filtered locally.
-  const terms = browse.expandTopics
-    ? browse.topics.flatMap((label) => topicGroup(label) || [label])
-    : browse.topics;
-  const words = keyword.toLowerCase().trim().split(/\s+/);
+  const labels = new Map();
+  for (const topic of browse.topics) {
+    const group = (browse.expandTopics && topicGroup(topic)) || [topic];
+    labels.set(topicKey(group[0]), group.map(topicKey));
+  }
+  const groups = [...labels.values()];
+  const words = [...new Set(topicKey(keyword).split(" ").filter(Boolean))];
+  const scores = new Map();
+  const contains = (text, term) =>
+    /^[a-z]{2,4}$/.test(term)
+      ? new RegExp("(^|[^a-z0-9])" + term + "(?![a-z0-9])").test(text)
+      : text.includes(term);
   const active = Object.entries(browse.filters).filter(([, values]) => values.length);
   const facets = {};
   function include(key, values) {
@@ -92,12 +105,22 @@ function results(favorites, keyword, order) {
       (browse.dates[1] && (!item.date || item.date > browse.dates[1]))
     )
       return false;
-    const text = [item.text, item.title, item.organizer, item.venue, ...(item.variants || [])]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    if (terms.length && !terms.some((word) => text.includes(word.toLowerCase()))) return false;
-    if (!words.every((word) => text.includes(word))) return false;
+    const title = topicKey(item.title || "");
+    const text = topicKey(
+      [title, item.text, item.organizer, item.venue, ...(item.variants || [])]
+        .filter(Boolean)
+        .join(" "),
+    );
+    const matches = groups.filter((group) => group.some((term) => contains(text, term)));
+    if (groups.length && !matches.length) return false;
+    if (!words.every((word) => contains(text, word))) return false;
+    scores.set(
+      item,
+      [...matches, ...words.map((word) => [word])].reduce(
+        (score, group) => score + (group.some((term) => contains(title, term)) ? 4 : 1),
+        0,
+      ),
+    );
     const promoted = item.tags.value?.includes("商业推广") || item.tags.promotion?.includes("高");
     const failed = active.filter(
       ([key, values]) => !values.some((value) => item.tags[key]?.includes(value)),
@@ -113,7 +136,14 @@ function results(favorites, keyword, order) {
     return true;
   });
   rows.sort(latestFirst);
-  if (order === "priority") rows.sort(exchangePriority);
+  if (order === "relevance" && (words.length || groups.length))
+    rows.sort(
+      (a, b) =>
+        Number(!!a.ended) - Number(!!b.ended) ||
+        scores.get(b) - scores.get(a) ||
+        Number(!!a.stale) - Number(!!b.stale),
+    );
+  else if (order === "priority") rows.sort(exchangePriority);
   else if (order === "new")
     rows.sort((a, b) => Number(b.change === "新增") - Number(a.change === "新增"));
   return {

@@ -35,7 +35,7 @@ function saveSearchState(keyword, sort) {
   if (browse.dateShortcut && browse.dateShortcut !== "all")
     params.set("range", browse.dateShortcut);
   if (browse.exclude) params.set("exclude", "1");
-  if (sort !== "date") params.set("sort", sort);
+  if (sort !== "date" || browse.manualOrder) params.set("sort", sort);
   if (keyword) text.set("q", keyword);
   for (const topic of browse.topics) text.append(browse.expandTopics ? "subject" : "topic", topic);
   const view = {

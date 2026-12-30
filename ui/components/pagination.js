@@ -12,7 +12,7 @@ export function watchNextPage({ rows, total, loaded, params, append, reload }) {
   if (loaded >= total || !loaded) return;
   const request = new AbortController();
   let offset = loaded;
-  let lastUrl = rows[offset - 1].url;
+  let last = rows[offset - 1];
   let busy = false;
   const observer = new IntersectionObserver(
     ([entry]) => {
@@ -47,7 +47,11 @@ export function watchNextPage({ rows, total, loaded, params, append, reload }) {
         );
         if (request.signal.aborted) return;
         if (!Object.hasOwn(page, "previousUrl")) throw Error("分页数据不完整");
-        if (page.total !== total || page.previousUrl !== lastUrl) {
+        const shifted =
+          last.eventId && page.previousEventId
+            ? page.previousEventId !== last.eventId
+            : page.previousUrl !== last.url;
+        if (page.total !== total || shifted) {
           // A new snapshot can move rows across pages. Refresh the prefix once.
           return reload();
         }
@@ -58,7 +62,7 @@ export function watchNextPage({ rows, total, loaded, params, append, reload }) {
       if (!items.length) return stop();
       append(items, offset + items.length);
       offset += items.length;
-      lastUrl = items.at(-1).url;
+      last = items.at(-1);
       if (offset >= total) stop();
       else observer.observe(more);
     } catch (error) {

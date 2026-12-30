@@ -3,7 +3,8 @@
 import json
 
 from ..catalog import catalog, record
-from ..dedup import decisions, review_table
+from ..dedup import consolidate, decisions, review_table
+from ..event_quality import ensure_tables, assign_ids, clean_links, public_url
 from ..storage import Storage, read_snapshot
 
 
@@ -12,6 +13,7 @@ class RadarRepository(Storage):
         super().__init__(folder, dsn)
         with self.db() as db:
             review_table(db)
+            ensure_tables(db)
 
     def save(self, result, reason):
         with self.db() as db:
@@ -33,8 +35,13 @@ class RadarRepository(Storage):
     def snapshot(self, current, run, offset):
         with self.db() as db:
             history = self.history_page(db, offset)
-            live, health, _ = catalog(db, current, include_recent=True)
-            known = decisions(db)
+            dead = {r["url"] for r in db.execute("SELECT url FROM radar_link_checks WHERE misses>=2")}
+            live, health, _ = catalog(db, current, include_recent=True, dead=dead)
+            live = [row for row in live if public_url(row["url"])]
+            live, stats = consolidate(live, decisions(db))
+            for row in live:
+                clean_links(row, dead, current)
+            assign_ids(db, live)
             browsing = run is None
             if run is None:
                 latest = db.execute(
@@ -50,7 +57,7 @@ class RadarRepository(Storage):
             )
             timer = dict(db.execute("SELECT * FROM timer").fetchone())
 
-        return history, live, health, known, run, result, snapshot, timer
+        return history, live, health, stats, run, result, snapshot, timer
 
     def current_rows(self, current):
         with self.db() as db:

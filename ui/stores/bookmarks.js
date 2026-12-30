@@ -15,10 +15,14 @@ export function createBookmarks(sourceUrls) {
     return task;
   }
   const indexes = new WeakMap();
+  function keys(row) {
+    const urls = sourceUrls(row);
+    return row.eventId ? [row.eventId, ...urls] : urls;
+  }
   function matches(row, collection) {
     if (!indexes.has(collection))
-      indexes.set(collection, new Set([...collection.values()].flatMap(sourceUrls)));
-    return sourceUrls(row).some((url) => indexes.get(collection).has(url));
+      indexes.set(collection, new Set([...collection.values()].flatMap(keys)));
+    return keys(row).some((url) => indexes.get(collection).has(url));
   }
   function apply(data) {
     member = data.authenticated ? data : null;

@@ -8,7 +8,8 @@ import traceback
 from datetime import datetime
 
 from ..conversation import MODEL, TOPIC_GROUPS
-from ..dedup import consolidate, review_pending
+from ..dedup import review_pending
+from ..event_quality import check_links
 from ..discover import SITES, scan
 from ..event_filters import AREAS, FILTER_LABELS, FILTER_OPTIONS, prepare_filters
 from ..event_query import query
@@ -50,10 +51,9 @@ class Radar:
     def state(self, run=None, offset=0, *, current=None):
         current = current or now()
         browsing = run is None
-        history, live, health, known, run, result, snapshot, timer = (
+        history, live, health, stats, run, result, snapshot, timer = (
             self.repository.snapshot(current, run, offset)
         )
-        live, stats = consolidate(live, known)
         items = live if browsing else snapshot
         # Older snapshots already contain tags. Apply new scopes without rewriting stored runs.
         for item in items:
@@ -107,6 +107,11 @@ class Radar:
                 else self.collector()
             )
             self.save(result, reason)
+            if self.collector is scan:
+                try:
+                    check_links(self, result)
+                except Exception as exc:
+                    print("活动链接复查延后", type(exc).__name__, flush=True)
             if self.collector is scan and os.getenv("ATOMENGINE_API_KEY"):
                 try:
                     rows = self.repository.current_rows(now())
