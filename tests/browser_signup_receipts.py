@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -96,6 +97,51 @@ class DuplicateGuard(unittest.TestCase):
         path.parent.mkdir(parents=True)
         path.write_text("待审核")
         return path
+
+    def test_receipt_identity_is_not_form_permission(self):
+        base = "https://www.huodongxing.com/event/"
+        target = base + "123?step=form"
+        match = signup["receipt_matches"]
+        for tail in [
+            "success?eid=123&layout=pc",
+            "result?eventId=123",
+            "reg_success/?event_id=123",
+        ]:
+            self.assertTrue(match(target, base + tail))
+            self.assertEqual(record_path(target, DAY), record_path(base + tail, DAY))
+            self.assertNotEqual(
+                signup["record_identity"](urlsplit(base + tail)),
+                signup["record_identity"](urlsplit(target)),
+            )
+        for tail in [
+            "success",
+            "success?eid=124",
+            "success?eid=123&id=124",
+            "success?eid=123&eid=",
+            "123?eid=999",
+            "fake?eid=123",
+            "999",
+        ]:
+            self.assertFalse(match(target, base + tail))
+        self.assertFalse(
+            match(target, "https://other.example.test/event/success?eid=123")
+        )
+        self.assertFalse(
+            match("https://example.test/form?id=1", "https://example.test/form?id=2")
+        )
+        self.assertFalse(match("https://luma.com/a", "https://luma.com/b"))
+        self.assertTrue(
+            match(
+                "https://modelscope.cn/events/123",
+                "https://modelscope.cn/events/123/form",
+            )
+        )
+        self.assertFalse(
+            match(
+                "https://modelscope.cn/events/123",
+                "https://modelscope.cn/events/124/form",
+            )
+        )
 
     def test_old_main_record_blocks_other_links(self):
         path = self.old_record("www.huodongxing.com/event/123")

@@ -9,7 +9,7 @@ import sys
 import time
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 FIELDS = {
     "姓名": "姓名|真实姓名|名字|name|fullname|yourname|realname",
@@ -425,10 +425,14 @@ def receipt(page):
             return [...lines];
         }"""
     )
+    return receipt_status(lines)
+
+
+def receipt_status(lines):
     matches = set()
     for line in lines:
         line = re.sub(r"^(?:报名状态|申请状态|状态)\s*[:：]\s*", "", line)
-        line = line.strip("\u200b !！。.")
+        line = line.strip("\u200b \t\xa0\u3000!！。.")
         if re.fullmatch(
             r"(?:报名申请|报名信息|申请|表单)?(?:已提交|提交成功)[，,。！! ]+"
             + "(?:"
@@ -1093,6 +1097,98 @@ def record_identity(site):
     return site.netloc.lower() + site.path.rstrip("/")
 
 
+def result_identity(site):
+    # These routes may be read as receipts, never used as form destinations.
+    path = site.path.rstrip("/").lower()
+    host = site.hostname or ""
+    if (host == "huodongxing.com" or host.endswith(".huodongxing.com")) and path in {
+        "/event/success",
+        "/event/result",
+        "/event/reg_success",
+        "/event/registration_success",
+    }:
+        ids = [
+            v
+            for k, v in parse_qsl(site.query, keep_blank_values=True)
+            if k.lower() in {"eid", "id", "eventid", "event_id"}
+        ]
+        if len(ids) == 1 and re.fullmatch(r"[0-9]+", ids[0]):
+            return "www.huodongxing.com/event/" + ids[0]
+        return None
+    return record_identity(site)
+
+
+def receipt_matches(target, current, action=""):
+    try:
+        if origin(current) != origin(target):
+            return False
+    except ValueError:
+        return False
+    source, dest = urlsplit(target), urlsplit(current)
+    identity = result_identity(source)
+    candidate = result_identity(dest)
+    if not identity or not candidate:
+        return False
+    if identity != candidate:
+        # Only the reviewed form's exact POST endpoint after our own click.
+        return platform(target) == "通用" and current == action
+    if site_key(target) == "huodongxing.com" and identity.startswith(
+        "www.huodongxing.com/event/"
+    ):
+        expected_id = identity.rsplit("/", 1)[1]
+        if expected_id.isdigit():
+            return all(
+                v == expected_id
+                for k, v in parse_qsl(dest.query, keep_blank_values=True)
+                if k.lower() in {"eid", "eventid", "event_id", "id"}
+            )
+
+    # Preserve identifying query parameters for shared form URLs.
+    def params(site):
+        return sorted(
+            (k, v)
+            for k, v in parse_qsl(site.query, keep_blank_values=True)
+            if not k.lower().startswith("utm_") and k.lower() not in {"src", "ref"}
+        )
+
+    return params(source) == params(dest) and source.fragment == dest.fragment
+
+
+def matched_receipt(page, target, action="", wait_for_result=False):
+    # A completion tab may open while the original form waits for confirmation.
+    tabs = page.context.pages
+    if len(tabs) == 1:
+        candidate = tabs[0]
+    elif len(tabs) == 2 and page in tabs:
+        candidate = next(tab for tab in tabs if tab != page)
+        if result_identity(urlsplit(candidate.url)) == record_identity(
+            urlsplit(candidate.url)
+        ):
+            return None
+    else:
+        return None
+    current = candidate.url
+    if not receipt_matches(target, current, action):
+        return None
+    if candidate != page and hasattr(page, "_radar_visit"):
+        candidate._radar_visit = page._radar_visit
+    state = receipt(candidate)
+    site = urlsplit(current)
+    if wait_for_result and not state and result_identity(site) != record_identity(site):
+        # The page may have navigated before its result has rendered. Never click again.
+        for _ in range(10):
+            candidate.wait_for_timeout(200)
+            if candidate.url != current:
+                return "结果待核实"
+            state = receipt(candidate)
+            if state:
+                break
+        state = state or "结果待核实"
+    if candidate.url != current:
+        return None
+    return state
+
+
 def record_path(url, occurrence):
     site = urlsplit(url)
     directory = Path.home() / ".local" / "state" / SERVICE
@@ -1101,7 +1197,7 @@ def record_path(url, occurrence):
         key = hashlib.sha256((identity + "\n" + occurrence).encode()).hexdigest()
         return directory / (key + ".status")
 
-    canonical = path_for(record_identity(site))
+    canonical = path_for(result_identity(site) or record_identity(site))
     legacy = path_for(site.netloc.lower() + site.path.rstrip("/"))
     if canonical != legacy and legacy.exists() and not canonical.exists():
         return legacy
@@ -1111,18 +1207,18 @@ def record_path(url, occurrence):
 def same_event(page, url):
     return (
         len(page.context.pages) == 1
-        and origin(page.url) == origin(url)
+        and result_identity(urlsplit(url)) == record_identity(urlsplit(url))
+        and receipt_matches(url, page.url)
         and record_identity(urlsplit(page.url)) == record_identity(urlsplit(url))
     )
 
 
 def cancellation(page, url, path, fallback="未提交"):
     # A participant can finish on the official site while the assistant waits.
-    if not page.is_closed() and same_event(page, url):
-        status = receipt(page)
-        if status in STATUS and status != "报名关闭":
-            save_result(path, status)
-            return status
+    status = matched_receipt(page, url, wait_for_result=True)
+    if status and status != "报名关闭":
+        save_result(path, status)
+        return status
     return fallback
 
 
@@ -1149,9 +1245,15 @@ def review(form, btn, page):
 
 
 def submit_once(page, form, btn, expected, path):
-    check_page(page)
-    if not expected or not same_event(page, expected[0]):
+    if expected:
+        state = matched_receipt(page, expected[0], wait_for_result=True)
+        if state:
+            if state != "报名关闭":
+                save_result(path, state)
+            return state
+    if page.is_closed() or not expected or not same_event(page, expected[0]):
         return "场次不匹配，未自动提交"
+    check_page(page)
     state, info = inspect_form(page)
     if not info:
         return state
@@ -1175,9 +1277,10 @@ def submit_once(page, form, btn, expected, path):
         pending = None
         for attempt in range(30):
             page.wait_for_timeout(500)
-            if origin(page.url) != origin(expected[0]):
-                return "结果待核实"
-            state = receipt(page)
+            state = matched_receipt(page, expected[0], expected[1][0])
+            if not state and not receipt_matches(expected[0], page.url, expected[1][0]):
+                pending = None
+                continue
             if state == SUBMITTED and attempt < 5:
                 pending = state
                 continue
@@ -1330,9 +1433,9 @@ def visit_event(browser, mode, url, event, path, chat, visit, ctx=None):
     if origin(page.url) != origin(url):
         return "跳转到其他网站，请先核对最终报名入口"
     if mode == "verify":
-        if not same_event(page, url) or page.url.split("#")[0] != url.split("#")[0]:
+        if not receipt_matches(url, page.url):
             return "场次变化，保留原记录"
-        state = receipt(page)
+        state = matched_receipt(page, url, wait_for_result=True)
         if state in STATUS and state != "报名关闭":
             save_result(path, state)
             return "原页回执 · " + state
@@ -1348,7 +1451,7 @@ def visit_event(browser, mode, url, event, path, chat, visit, ctx=None):
     from playwright.sync_api import TimeoutError as NavigationTimeout
 
     if not same_event(page, url):
-        return "报名页面已变化，请核对场次"
+        return cancellation(page, url, path, "报名页面已变化，请核对场次")
     try:
         hint = open_entry(page)
     except NavigationTimeout:
@@ -1378,12 +1481,12 @@ def visit_event(browser, mode, url, event, path, chat, visit, ctx=None):
     ):
         return cancellation(page, url, path, "已取消")
     if changed or origin(page.url) != origin(url):
-        return "报名网站已变化，请重新核对入口"
+        return cancellation(page, url, path, "报名网站已变化，请重新核对入口")
     if len(page.context.pages) > 1:
-        return "打开了多个页面，请手动核对报名入口"
+        return cancellation(page, url, path, "打开了多个页面，请手动核对报名入口")
     while True:
         if not same_event(page, url):
-            return "报名入口已变化，未填写"
+            return cancellation(page, url, path, "报名入口已变化，未填写")
         state, info = inspect_form(page)
         if info:
             break
@@ -1484,15 +1587,15 @@ def visit_event(browser, mode, url, event, path, chat, visit, ctx=None):
             )
     focus(page)
     if btn is None:
-        return manual_check(ui, page, path, origin(target), "仅辅助填写，未自动提交")
+        return manual_check(ui, page, path, target, "仅辅助填写，未自动提交")
     while True:
         if not same_event(page, target):
-            return "请核对报名网站，未自动提交"
+            return cancellation(page, target, path, "请核对报名网站，未自动提交")
         state, info = inspect_form(page)
         if not info or info[1] is None or page.url != target:
             if receipt(page):
                 return report_result(ui, page, state, path, origin(target))
-            return manual_check(ui, page, path, origin(target), "页面变化，未自动提交")
+            return manual_check(ui, page, path, target, "页面变化，未自动提交")
         form, btn, _ = info
         expected = review(form, btn, page)
         if expected:
@@ -1520,7 +1623,7 @@ def visit_event(browser, mode, url, event, path, chat, visit, ctx=None):
         return cancellation(page, url, path)
     state = submit_once(page, form, btn, expected, path)
     if state == "结果待核实" or "变化" in state:
-        return manual_check(ui, page, path, origin(target), state)
+        return manual_check(ui, page, path, target, state)
     return report_result(ui, page, state, path, origin(target))
 
 
@@ -1543,7 +1646,12 @@ def save_result(path, state):
 
 
 def report_result(ui, page, state, path, target_site):
-    if origin(page.url) == target_site and state in STATUS and state != "报名关闭":
+    if (
+        not page.is_closed()
+        and origin(page.url) == target_site
+        and state in STATUS
+        and state != "报名关闭"
+    ):
         save_result(path, state)
     print("报名状态", state, flush=True)
     panel(
@@ -1555,9 +1663,10 @@ def report_result(ui, page, state, path, target_site):
     return state
 
 
-def manual_check(ui, page, path, site, state):
-    while origin(page.url) == site:
-        current = receipt(page)
+def manual_check(ui, page, path, target, state):
+    site = origin(target)
+    while not page.is_closed() and origin(page.url) == site:
+        current = matched_receipt(page, target)
         if current and current != "结果待核实":
             return report_result(ui, page, current, path, site)
         if not panel(
@@ -1566,7 +1675,7 @@ def manual_check(ui, page, path, site, state):
             "请切到活动页核对，若有验证请本人完成。不要重复报名。取消将关闭窗口。",
             "核验回执",
         ):
-            current = receipt(page) if origin(page.url) == site else None
+            current = matched_receipt(page, target)
             if current in STATUS and current != "报名关闭":
                 save_result(path, current)
                 return current

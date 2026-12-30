@@ -175,7 +175,12 @@ class SignupFlow(unittest.TestCase):
             patch.object(signup, "private_answer", side_effect=["授权填写"]) as answers,
         ):
             result = signup.run(
-                self.browser, "register", URL, "虚构跨境电商活动", "2099-02-03", chat=chat
+                self.browser,
+                "register",
+                URL,
+                "虚构跨境电商活动",
+                "2099-02-03",
+                chat=chat,
             )
             self.assertEqual(answers.call_count, int(chat))
         for value in SAVED.values():
@@ -229,6 +234,81 @@ class SignupFlow(unittest.TestCase):
             self.assertIn("场次不匹配", self.exercise())
         self.assertFalse(self.record.exists())
         self.assertFalse(self.posts)
+
+    def test_success_before_confirmation(self):
+        original = self.panel
+
+        def finished(ui, title, note, accept, *params):
+            if accept == "确认提交一次":
+                self.page.evaluate("""() => {
+                    history.replaceState(null,'','/event/success?eid=123&layout=pc')
+                    document.body.innerHTML='<div>报名成功 !</div><p>电子票</p>'
+                }""")
+                return True
+            if accept == "关闭窗口":
+                self.assertEqual(title, "报名成功")
+                return True
+            return original(ui, title, note, accept, *params)
+
+        with patch.object(signup, "panel", finished):
+            self.assertEqual(self.exercise(), "报名成功")
+        self.assertEqual(self.requests, ["GET"])
+        self.assertEqual(self.record.read_text(), "报名成功")
+        self.assertIn("重复", self.exercise())
+        self.assertFalse(self.posts)
+
+    def test_receipt_in_new_tab_on_cancel(self):
+        original = self.panel
+
+        def finished(ui, title, note, accept, *params):
+            if accept == "确认提交一次":
+                tab = self.page.context.new_page()
+                tab.route(
+                    "**/*",
+                    lambda r: r.fulfill(
+                        content_type="text/html; charset=utf-8",
+                        body="<h2>报名成功</h2><p>待审核</p>",
+                    ),
+                )
+                tab.goto("https://www.huodongxing.com/event/success?eid=123")
+                return False
+            return original(ui, title, note, accept, *params)
+
+        with patch.object(signup, "panel", finished):
+            self.assertEqual(self.exercise(), "待审核")
+        self.assertEqual(self.record.read_text(), "待审核")
+        self.assertFalse(self.posts)
+
+    def test_result_url_alone_is_not_proof(self):
+        page = self.browser.new_context().new_page()
+        page.goto(URL)
+        page.evaluate("""() => {
+            history.replaceState(null,'','/event/success?eid=123')
+            document.body.innerHTML='<h2>报名成功后，请查看电子票</h2>'
+        }""")
+        self.assertFalse(signup.same_event(page, URL))
+        button = Mock()
+        self.assertEqual(
+            signup.submit_once(page, None, button, (URL,), self.record), "结果待核实"
+        )
+        button.click.assert_not_called()
+        self.assertEqual(self.record.read_text(), "结果待核实")
+        self.assertEqual(self.requests, ["GET"])
+
+    def test_wrong_event_success_is_ignored(self):
+        page = self.browser.new_context().new_page()
+        page.goto(URL)
+        page.evaluate("""() => {
+            history.replaceState(null,'','/event/success?eid=999')
+            document.body.innerHTML='<h2>报名成功</h2>'
+        }""")
+        button = Mock()
+        self.assertIn(
+            "场次不匹配", signup.submit_once(page, None, button, (URL,), self.record)
+        )
+        button.click.assert_not_called()
+        self.assertFalse(self.record.exists())
+        self.assertEqual(self.requests, ["GET"])
 
     def test_cancel_does_not_submit(self):
         self.assertEqual(self.exercise(confirm=False), "未提交")
