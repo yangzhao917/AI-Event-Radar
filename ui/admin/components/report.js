@@ -22,21 +22,65 @@ function meter(n, max) {
   return m;
 }
 
+function limitRows(host, rows, title) {
+  if (rows.length <= 5) return;
+  const button = el("button");
+  button.type = "button";
+  button.className = "du-btn du-btn-ghost du-btn-sm text-primary self-start";
+  const list = el("div");
+  list.className = "ranking-list";
+  const first = host.querySelector("table") || rows[0];
+  first.before(list);
+  if (first.tagName === "TABLE") list.append(first);
+  else list.append(...rows);
+
+  const extra = rows.slice(5);
+  let motion;
+  function expand(open, animate = false) {
+    const start = animate ? list.getBoundingClientRect().height : 0;
+    motion?.cancel();
+    for (const row of extra) row.hidden = !open;
+    button.setAttribute("aria-expanded", open);
+    button.textContent = open ? "收起" : "展开全部（" + rows.length + "）";
+    button.setAttribute("aria-label", title + " · " + button.textContent);
+    if (!animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const end = list.getBoundingClientRect().height;
+    // Keep the outgoing rows visible until the clipping edge passes them.
+    if (!open) for (const row of extra) row.hidden = false;
+    motion = list.animate([{ height: start + "px" }, { height: end + "px" }], {
+      duration: 220,
+      easing: "cubic-bezier(.2,.7,.2,1)",
+    });
+    motion.onfinish = () => {
+      if (button.getAttribute("aria-expanded") === "false")
+        for (const row of extra) row.hidden = true;
+    };
+  }
+  button.onclick = () => expand(button.getAttribute("aria-expanded") !== "true", true);
+  expand(false);
+  host.append(button);
+}
+
 function rank(name, items) {
   const a = el("article");
   a.append(el("h3", name));
   if (!items.length) a.append(el("p", "暂无记录"));
+  const rows = [];
   for (const x of items) {
     const line = el("div");
-    line.className = "rank flex gap-3 justify-between [&_span]:truncate";
+    line.className = "rank flex gap-3 justify-between [&_span]:wrap-anywhere [&_b]:shrink-0";
     line.title = x.label;
     line.append(el("span", x.label), el("b", format(x.n)));
-    a.append(line, meter(x.n, items[0].n));
+    const row = el("div");
+    row.append(line, meter(x.n, items[0].n));
+    rows.push(row);
+    a.append(row);
   }
+  limitRows(a, rows, name);
   return a;
 }
 
-function table(id, head, rows) {
+function table(id, head, rows, rankingTitle) {
   const host = $(id);
   host.classList.add("report-table");
   if (!rows.length) {
@@ -67,6 +111,7 @@ function table(id, head, rows) {
     });
   }
   host.replaceChildren(table);
+  if (rankingTitle) limitRows(host, [...body.rows], rankingTitle);
 }
 
 function rate(n, total) {
@@ -76,11 +121,17 @@ function rate(n, total) {
 function showBehavior(d) {
   const b = d.behavior,
     e = b.engagement;
-  cards("#engagement", [
+  cards("#activityMetrics", [
     ["活动曝光", d.impressions, exposure],
     ["活动点击率", rate(b.clicks, d.impressions), clickRate],
     ["收藏 / 取消", format(d.saves) + " / " + format(d.unsaves)],
+    ["报名点击", d.signups],
+  ]);
+  cards("#searchMetrics", [
+    ["搜索与筛选", d.searches],
     ["无结果搜索", d.empty_searches + " / " + d.measured_searches],
+  ]);
+  cards("#visitorsMetrics", [
     [
       "平均活跃停留",
       e.measured ? e.avg_seconds + " 秒" : "—",
@@ -144,6 +195,7 @@ function showBehavior(d) {
     "#paths",
     ["行为顺序", "会话数"],
     b.paths.map((x) => [x.label, x.n]),
+    "常见访问路径",
   );
   table(
     "#skill",
@@ -165,6 +217,7 @@ function showBehavior(d) {
       x.saves,
       x.joins,
     ]),
+    "活动表现",
   );
 }
 

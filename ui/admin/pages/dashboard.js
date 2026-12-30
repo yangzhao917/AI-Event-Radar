@@ -1,3 +1,4 @@
+import { bindReportTabs, restoreSelection, updateSelection } from "../components/report-tabs.js";
 import { closeHelp } from "../components/help.js";
 import { adminState } from "../stores/dashboard.js";
 import { $, format } from "../components/dom.js";
@@ -12,10 +13,15 @@ import {
   duration,
 } from "../components/report.js";
 
+bindReportTabs();
 const api = createAdminApi(reset);
 function reset() {
   closeHelp();
   adminState.sequence++;
+  adminState.loadedPeriod = null;
+  $("#reportLoading").hidden = true;
+  $("#reload").disabled = false;
+  $(".breakdown").open = false;
   $("#dashboard").hidden = $("#userPanel").hidden = true;
   $("#adminNav").hidden = $("#logout").hidden = true;
   for (const id of [
@@ -27,13 +33,17 @@ function reset() {
     "trendTime",
     "trendPv",
     "trendUv",
-    "ranks",
+    "activityRanks",
+    "searchRanks",
+    "visitorsRanks",
     "models",
     "performance",
     "recent",
     "routes",
     "stamp",
-    "engagement",
+    "activityMetrics",
+    "searchMetrics",
+    "visitorsMetrics",
     "funnel",
     "beforeSignup",
     "orderedSteps",
@@ -102,12 +112,34 @@ $("#logout").onclick = run(async () => {
 
 async function load() {
   const token = ++adminState.sequence;
-  const d = await api("stats?period=" + adminState.period);
-  if (token !== adminState.sequence) return;
+  const period = adminState.period;
+  $("#reload").disabled = true;
+  $("#reportLoading").hidden = adminState.loadedPeriod === period;
+
+  updateSelection();
+  try {
+    const data = await api("stats?period=" + period);
+    if (token !== adminState.sequence) return;
+    renderReport(data);
+    adminState.loadedPeriod = period;
+    updateSelection();
+  } catch (error) {
+    if (token !== adminState.sequence) return;
+    if (adminState.loadedPeriod) {
+      adminState.period = adminState.loadedPeriod;
+      updateSelection();
+    }
+    throw error;
+  } finally {
+    if (token === adminState.sequence) {
+      $("#reload").disabled = false;
+      $("#reportLoading").hidden = true;
+    }
+  }
+}
+
+function renderReport(d) {
   $("#stamp").textContent = d.start + " 至 " + d.end + " · 北京时间";
-  document
-    .querySelectorAll(".periods button")
-    .forEach((btn) => btn.setAttribute("aria-pressed", btn.value === adminState.period));
   const historical = d.legacy_pv
     ? `含旧日志估算的 ${format(d.legacy_pv)} 次浏览和 ${format(d.legacy_uv)} 名访客。新旧访客无法跨期去重，区间表示完全重叠到完全不重叠的估算范围。旧日志不含行为路径。`
     : null;
@@ -120,21 +152,30 @@ async function load() {
   ]);
   showTrend(d.trend, adminState.period);
   showBehavior(d);
-  $("#ranks").replaceChildren(
-    ...[
-      ["访问来源 · 浏览量", "sources"],
-      ["搜索方式", "modes"],
-      ["无结果搜索标签", "misses"],
-      ["收藏最多", "favorites"],
+  const rankings = {
+    activity: [
       ["热门活动", "events"],
+      ["收藏最多", "favorites"],
       ["热门报名入口", "joins"],
+    ],
+    search: [
+      ["搜索方式", "modes"],
       ["搜索城市", "cities"],
       ["热门关键词", "words"],
       ["热门筛选条件", "filters"],
+      ["无结果搜索标签", "misses"],
+    ],
+    visitors: [
+      ["访问来源 · 浏览量", "sources"],
       ["访客所在国家或地区", "regions"],
       ["访问设备", "devices"],
-    ].map(([title, key]) => rank(title, d[key] || d.behavior[key])),
-  );
+    ],
+  };
+  for (const [group, entries] of Object.entries(rankings)) {
+    $("#" + group + "Ranks").replaceChildren(
+      ...entries.map(([title, key]) => rank(title, d[key] || d.behavior[key])),
+    );
+  }
   cards("#models", [
     ["搜索调用", d.chats],
     ["去重复核", d.calls - d.chats],
@@ -172,6 +213,11 @@ async function load() {
 document.querySelectorAll(".periods button").forEach(
   (b) =>
     (b.onclick = run(async () => {
+      if (
+        adminState.period === b.value &&
+        (adminState.loadedPeriod === b.value || $("#reload").disabled)
+      )
+        return;
       adminState.period = b.value;
       await load();
     })),
@@ -190,7 +236,9 @@ function showSection() {
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  return users ? registrations(adminState.registrationOffset) : load();
+  if (users) return registrations(adminState.registrationOffset);
+  restoreSelection();
+  if (adminState.loadedPeriod !== adminState.period && !$("#reload").disabled) return load();
 }
 
 $("#reload").onclick = run(load);

@@ -7,9 +7,9 @@
     <meta content="noindex,nofollow" name="robots" />
     <title>管理后台 · AI 活动雷达</title>
     <link href="/radar.svg?v=6c03ecd886eba365" rel="icon" />
-    <link href="/admin.css?v=3ec957c9a898515f" rel="stylesheet" />
+    <link href="/admin.css?v=457662fe2c205d70" rel="stylesheet" />
     <script defer="" src="/member.js?v=fdce5f16f3d61233"></script>
-    <script defer="" src="/admin.js?v=d3d697248a7d0925"></script>
+    <script defer="" src="/admin.js?v=3f4f18df37785be8"></script>
   </head>
   <body class="bg-base-200 min-h-screen text-sm antialiased">
     <header class="bg-base-100 border-b border-base-300">
@@ -83,85 +83,101 @@
           ><button class="du-btn" value="week">近 7 天</button
           ><button class="du-btn" value="month">近 30 天</button>
         </div>
-        <div
-          class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-5 wrap-anywhere"
-          id="cards"
-        ></div>
-        <article id="traffic">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-xl font-bold">访问趋势</h2>
-            <span id="trendTime" class="du-badge du-badge-soft du-badge-primary tabular-nums"></span>
-          </div>
-          <div role="status" aria-atomic="true" class="grid grid-cols-2 gap-3 py-2 tabular-nums">
-            <div>
-              <span class="text-xs text-slate-600"><b class="text-primary" aria-hidden="true">●</b> 浏览量 PV</span>
-              <strong class="block wrap-anywhere" id="trendPv"></strong>
-            </div>
-            <div>
-              <span class="text-xs text-slate-600"><b class="text-accent" aria-hidden="true">●</b> <span id="trendUvLabel">独立访客 UV</span></span>
-              <strong class="block wrap-anywhere" id="trendUv"></strong>
-            </div>
-          </div>
-          <div class="flex gap-1 overflow-x-auto pb-2" role="group" aria-label="选择访问时段（北京时间）" id="trend"></div>
-        </article>
-        <h2 class="text-xl font-bold pt-2">浏览与互动</h2>
-        <div
-          class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
-          id="engagement"
-        ></div>
-        <div class="grid tables gap-4 lg:grid-cols-2">
-          <article>
-            <h3>访问 → 报名点击 · 独立访客</h3>
-            <div id="funnel"></div>
-            <details class="breakdown">
-              <summary>报名路径</summary>
-              <div id="beforeSignup"></div>
-              <h4>完整路径</h4>
-              <div id="orderedSteps"></div>
-            </details>
-          </article>
-          <article>
-            <h3>访客留存</h3>
-            <div id="retention"></div>
-          </article>
-          <article>
-            <h3>常见访问路径</h3>
-            <div id="paths"></div>
-          </article>
-          <article>
-            <h3>Skill 安装与下载</h3>
-            <div id="skill"></div>
-          </article>
+        <div id="reportTabs" class="du-tabs" role="tablist" aria-label="访问统计分类">
+          <button type="button" id="tab-overview" class="du-tab" role="tab" aria-controls="panel-overview" data-report="overview">概览</button>
+          <button type="button" id="tab-activity" class="du-tab" role="tab" aria-controls="panel-activity" data-report="activity">活动</button>
+          <button type="button" id="tab-search" class="du-tab" role="tab" aria-controls="panel-search" data-report="search">搜索</button>
+          <button type="button" id="tab-visitors" class="du-tab" role="tab" aria-controls="panel-visitors" data-report="visitors">访客</button>
+          <button type="button" id="tab-system" class="du-tab" role="tab" aria-controls="panel-system" data-report="system">系统</button>
         </div>
-        <article>
-          <h3>活动表现 · 前 15 场</h3>
-          <div id="activities"></div>
-        </article>
-        <h2 class="text-xl font-bold pt-2">内容与受众</h2>
-        <div
-          class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere max-md:grid-cols-1!"
-          id="ranks"
-        ></div>
-        <h2 class="text-xl font-bold pt-2">AI 用量与费用</h2>
-        <div
-          class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
-          id="models"
-        ></div>
-        <h2 class="text-xl font-bold pt-2">服务运行</h2>
-        <div
-          class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
-          id="performance"
-        ></div>
-        <div class="grid tables gap-4 lg:grid-cols-2">
-          <article>
-            <h3>请求分布</h3>
-            <div id="routes"></div>
+        <div id="reportLoading" class="du-skeleton h-24" hidden role="status" aria-label="正在加载统计"></div>
+        <section id="panel-overview" role="tabpanel" tabindex="0" aria-labelledby="tab-overview" class="space-y-4" hidden>
+          <div
+            class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-5 wrap-anywhere"
+            id="cards"
+          ></div>
+          <article id="traffic">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-xl font-bold">访问趋势</h2>
+              <span id="trendTime" class="du-badge du-badge-soft du-badge-primary tabular-nums"></span>
+            </div>
+            <div role="status" aria-atomic="true" class="grid grid-cols-2 gap-3 py-2 tabular-nums">
+              <div>
+                <span class="text-xs text-slate-600"><b class="text-primary" aria-hidden="true">●</b> 浏览量 PV</span>
+                <strong class="block wrap-anywhere" id="trendPv"></strong>
+              </div>
+              <div>
+                <span class="text-xs text-slate-600"><b class="text-accent" aria-hidden="true">●</b> <span id="trendUvLabel">独立访客 UV</span></span>
+                <strong class="block wrap-anywhere" id="trendUv"></strong>
+              </div>
+            </div>
+            <div class="flex gap-1 overflow-x-auto pb-2" role="group" aria-label="选择访问时段（北京时间）" id="trend"></div>
           </article>
+          <div class="grid tables gap-4 lg:grid-cols-2">
+            <article>
+              <h3>访问 → 报名点击 · 独立访客</h3>
+              <div id="funnel"></div>
+              <details class="breakdown">
+                <summary>报名路径</summary>
+                <div id="beforeSignup"></div>
+                <h4>完整路径</h4>
+                <div id="orderedSteps"></div>
+              </details>
+            </article>
+            <article>
+              <h3>Skill 安装与下载</h3>
+              <div id="skill"></div>
+            </article>
+          </div>
+        </section>
+        <section id="panel-activity" role="tabpanel" tabindex="0" aria-labelledby="tab-activity" class="space-y-4" hidden>
+          <div id="activityMetrics" class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 wrap-anywhere"></div>
           <article>
-            <h3>最近异常与慢请求</h3>
-            <div id="recent"></div>
+            <h3>活动表现</h3>
+            <div id="activities"></div>
           </article>
-        </div>
+          <div id="activityRanks" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-start"></div>
+        </section>
+        <section id="panel-search" role="tabpanel" tabindex="0" aria-labelledby="tab-search" class="space-y-4" hidden>
+          <div id="searchMetrics" class="grid grid-cols-2 sm:grid-cols-2 gap-3 sm:gap-4 wrap-anywhere"></div>
+          <div id="searchRanks" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-start"></div>
+        </section>
+        <section id="panel-visitors" role="tabpanel" tabindex="0" aria-labelledby="tab-visitors" class="space-y-4" hidden>
+          <div id="visitorsMetrics" class="grid grid-cols-2 sm:grid-cols-2 gap-3 sm:gap-4 wrap-anywhere"></div>
+          <div class="grid gap-4 lg:grid-cols-2">
+            <article>
+              <h3>访客留存</h3>
+              <div id="retention"></div>
+            </article>
+            <article>
+              <h3>常见访问路径</h3>
+              <div id="paths"></div>
+            </article>
+          </div>
+          <div id="visitorsRanks" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-start"></div>
+        </section>
+        <section id="panel-system" role="tabpanel" tabindex="0" aria-labelledby="tab-system" class="space-y-4" hidden>
+          <h2 class="text-xl font-bold pt-2">AI 用量与费用</h2>
+          <div
+            class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
+            id="models"
+          ></div>
+          <h2 class="text-xl font-bold pt-2">服务运行</h2>
+          <div
+            class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
+            id="performance"
+          ></div>
+          <div class="grid tables gap-4 lg:grid-cols-2">
+            <article>
+              <h3>请求分布</h3>
+              <div id="routes"></div>
+            </article>
+            <article>
+              <h3>最近异常与慢请求</h3>
+              <div id="recent"></div>
+            </article>
+          </div>
+        </section>
       </section>
     </main>
     <dialog id="metricHelp" class="du-modal" aria-labelledby="helpTitle" aria-describedby="helpText">

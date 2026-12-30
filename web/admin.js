@@ -10,6 +10,66 @@
   };
   var format = (n) => Number(n).toLocaleString("zh-CN");
 
+  // ui/admin/stores/dashboard.js
+  var adminState = {
+    period: "today",
+    report: "overview",
+    loadedPeriod: null,
+    sequence: 0,
+    registrationOffset: 0,
+    registrationRequest: 0
+  };
+
+  // ui/admin/components/report-tabs.js
+  var tabs = [...document.querySelectorAll("#reportTabs [role=tab]")];
+  var periods = [...document.querySelectorAll(".periods button")];
+  function restoreSelection() {
+    const saved = history.state;
+    if (periods.some((b) => b.value === saved?.period)) adminState.period = saved.period;
+    if (tabs.some((t) => t.dataset.report === saved?.report)) adminState.report = saved.report;
+    updateSelection();
+  }
+  function updateSelection() {
+    const { period, report } = adminState;
+    history.replaceState({ period, report }, "");
+    for (const button of periods) button.setAttribute("aria-pressed", button.value === period);
+    $("#reportTabs").style.setProperty(
+      "--tab-index",
+      tabs.findIndex((t) => t.dataset.report === report)
+    );
+    for (const tab of tabs) {
+      const selected = tab.dataset.report === report;
+      tab.setAttribute("aria-selected", selected);
+      tab.tabIndex = selected ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected || adminState.loadedPeriod !== period;
+    }
+    if (report === "overview") {
+      const chart = $("#trend");
+      const bar = chart.querySelector('[aria-pressed="true"]');
+      if (bar && chart.clientWidth)
+        chart.scrollLeft = bar.offsetLeft - chart.offsetLeft - (chart.clientWidth - bar.offsetWidth) / 2;
+    }
+  }
+  function bindReportTabs() {
+    for (const [index, tab] of tabs.entries()) {
+      tab.onclick = () => {
+        if (adminState.report === tab.dataset.report) return;
+        const scrolled = $(".periods").getBoundingClientRect().bottom < 0;
+        adminState.report = tab.dataset.report;
+        updateSelection();
+        if (scrolled) $(".periods").scrollIntoView({ block: "start" });
+      };
+      tab.onkeydown = (event) => {
+        const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
+        if (next == null) return;
+        event.preventDefault();
+        const target = tabs[(next + tabs.length) % tabs.length];
+        target.focus({ preventScroll: true });
+        target.click();
+      };
+    }
+  }
+
   // ui/admin/components/help.js
   var help = $("#metricHelp");
   function closeHelp() {
@@ -51,14 +111,6 @@
     $("#skill").previousElementSibling,
     "文件请求含直接访问和自动工具，只统计成功响应，无法确认安装结果。"
   );
-
-  // ui/admin/stores/dashboard.js
-  var adminState = {
-    period: "today",
-    sequence: 0,
-    registrationOffset: 0,
-    registrationRequest: 0
-  };
 
   // ui/admin/api/admin.js
   function createAdminApi(reset2) {
@@ -108,20 +160,61 @@
     m.value = n;
     return m;
   }
+  function limitRows(host, rows, title) {
+    if (rows.length <= 5) return;
+    const button = el("button");
+    button.type = "button";
+    button.className = "du-btn du-btn-ghost du-btn-sm text-primary self-start";
+    const list = el("div");
+    list.className = "ranking-list";
+    const first = host.querySelector("table") || rows[0];
+    first.before(list);
+    if (first.tagName === "TABLE") list.append(first);
+    else list.append(...rows);
+    const extra = rows.slice(5);
+    let motion;
+    function expand(open, animate = false) {
+      const start = animate ? list.getBoundingClientRect().height : 0;
+      motion?.cancel();
+      for (const row of extra) row.hidden = !open;
+      button.setAttribute("aria-expanded", open);
+      button.textContent = open ? "收起" : "展开全部（" + rows.length + "）";
+      button.setAttribute("aria-label", title + " · " + button.textContent);
+      if (!animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const end = list.getBoundingClientRect().height;
+      if (!open) for (const row of extra) row.hidden = false;
+      motion = list.animate([{ height: start + "px" }, { height: end + "px" }], {
+        duration: 220,
+        easing: "cubic-bezier(.2,.7,.2,1)"
+      });
+      motion.onfinish = () => {
+        if (button.getAttribute("aria-expanded") === "false")
+          for (const row of extra) row.hidden = true;
+      };
+    }
+    button.onclick = () => expand(button.getAttribute("aria-expanded") !== "true", true);
+    expand(false);
+    host.append(button);
+  }
   function rank(name, items) {
     const a = el("article");
     a.append(el("h3", name));
     if (!items.length) a.append(el("p", "暂无记录"));
+    const rows = [];
     for (const x of items) {
       const line = el("div");
-      line.className = "rank flex gap-3 justify-between [&_span]:truncate";
+      line.className = "rank flex gap-3 justify-between [&_span]:wrap-anywhere [&_b]:shrink-0";
       line.title = x.label;
       line.append(el("span", x.label), el("b", format(x.n)));
-      a.append(line, meter(x.n, items[0].n));
+      const row = el("div");
+      row.append(line, meter(x.n, items[0].n));
+      rows.push(row);
+      a.append(row);
     }
+    limitRows(a, rows, name);
     return a;
   }
-  function table(id, head, rows) {
+  function table(id, head, rows, rankingTitle) {
     const host = $(id);
     host.classList.add("report-table");
     if (!rows.length) {
@@ -152,17 +245,24 @@
       });
     }
     host.replaceChildren(table2);
+    if (rankingTitle) limitRows(host, [...body.rows], rankingTitle);
   }
   function rate(n, total) {
     return total ? (100 * n / total).toFixed(1) + "%" : "—";
   }
   function showBehavior(d) {
     const b = d.behavior, e = b.engagement;
-    cards("#engagement", [
+    cards("#activityMetrics", [
       ["活动曝光", d.impressions, exposure],
       ["活动点击率", rate(b.clicks, d.impressions), clickRate],
       ["收藏 / 取消", format(d.saves) + " / " + format(d.unsaves)],
-      ["无结果搜索", d.empty_searches + " / " + d.measured_searches],
+      ["报名点击", d.signups]
+    ]);
+    cards("#searchMetrics", [
+      ["搜索与筛选", d.searches],
+      ["无结果搜索", d.empty_searches + " / " + d.measured_searches]
+    ]);
+    cards("#visitorsMetrics", [
       [
         "平均活跃停留",
         e.measured ? e.avg_seconds + " 秒" : "—",
@@ -225,7 +325,8 @@
     table(
       "#paths",
       ["行为顺序", "会话数"],
-      b.paths.map((x) => [x.label, x.n])
+      b.paths.map((x) => [x.label, x.n]),
+      "常见访问路径"
     );
     table(
       "#skill",
@@ -246,7 +347,8 @@
         rate(x.clicks, x.impressions),
         x.saves,
         x.joins
-      ])
+      ]),
+      "活动表现"
     );
   }
   function visitors(d) {
@@ -329,10 +431,15 @@
   }
 
   // ui/admin/pages/dashboard.js
+  bindReportTabs();
   var api = createAdminApi(reset);
   function reset() {
     closeHelp();
     adminState.sequence++;
+    adminState.loadedPeriod = null;
+    $("#reportLoading").hidden = true;
+    $("#reload").disabled = false;
+    $(".breakdown").open = false;
     $("#dashboard").hidden = $("#userPanel").hidden = true;
     $("#adminNav").hidden = $("#logout").hidden = true;
     for (const id of [
@@ -344,13 +451,17 @@
       "trendTime",
       "trendPv",
       "trendUv",
-      "ranks",
+      "activityRanks",
+      "searchRanks",
+      "visitorsRanks",
       "models",
       "performance",
       "recent",
       "routes",
       "stamp",
-      "engagement",
+      "activityMetrics",
+      "searchMetrics",
+      "visitorsMetrics",
       "funnel",
       "beforeSignup",
       "orderedSteps",
@@ -413,10 +524,32 @@
   });
   async function load() {
     const token = ++adminState.sequence;
-    const d = await api("stats?period=" + adminState.period);
-    if (token !== adminState.sequence) return;
+    const period = adminState.period;
+    $("#reload").disabled = true;
+    $("#reportLoading").hidden = adminState.loadedPeriod === period;
+    updateSelection();
+    try {
+      const data = await api("stats?period=" + period);
+      if (token !== adminState.sequence) return;
+      renderReport(data);
+      adminState.loadedPeriod = period;
+      updateSelection();
+    } catch (error) {
+      if (token !== adminState.sequence) return;
+      if (adminState.loadedPeriod) {
+        adminState.period = adminState.loadedPeriod;
+        updateSelection();
+      }
+      throw error;
+    } finally {
+      if (token === adminState.sequence) {
+        $("#reload").disabled = false;
+        $("#reportLoading").hidden = true;
+      }
+    }
+  }
+  function renderReport(d) {
     $("#stamp").textContent = d.start + " 至 " + d.end + " · 北京时间";
-    document.querySelectorAll(".periods button").forEach((btn) => btn.setAttribute("aria-pressed", btn.value === adminState.period));
     const historical = d.legacy_pv ? `含旧日志估算的 ${format(d.legacy_pv)} 次浏览和 ${format(d.legacy_uv)} 名访客。新旧访客无法跨期去重，区间表示完全重叠到完全不重叠的估算范围。旧日志不含行为路径。` : null;
     cards("#cards", [
       ["浏览量 PV", d.pv],
@@ -427,21 +560,30 @@
     ]);
     showTrend(d.trend, adminState.period);
     showBehavior(d);
-    $("#ranks").replaceChildren(
-      ...[
-        ["访问来源 · 浏览量", "sources"],
-        ["搜索方式", "modes"],
-        ["无结果搜索标签", "misses"],
-        ["收藏最多", "favorites"],
+    const rankings = {
+      activity: [
         ["热门活动", "events"],
-        ["热门报名入口", "joins"],
+        ["收藏最多", "favorites"],
+        ["热门报名入口", "joins"]
+      ],
+      search: [
+        ["搜索方式", "modes"],
         ["搜索城市", "cities"],
         ["热门关键词", "words"],
         ["热门筛选条件", "filters"],
+        ["无结果搜索标签", "misses"]
+      ],
+      visitors: [
+        ["访问来源 · 浏览量", "sources"],
         ["访客所在国家或地区", "regions"],
         ["访问设备", "devices"]
-      ].map(([title, key]) => rank(title, d[key] || d.behavior[key]))
-    );
+      ]
+    };
+    for (const [group, entries] of Object.entries(rankings)) {
+      $("#" + group + "Ranks").replaceChildren(
+        ...entries.map(([title, key]) => rank(title, d[key] || d.behavior[key]))
+      );
+    }
     cards("#models", [
       ["搜索调用", d.chats],
       ["去重复核", d.calls - d.chats],
@@ -477,6 +619,8 @@
   }
   document.querySelectorAll(".periods button").forEach(
     (b) => b.onclick = run(async () => {
+      if (adminState.period === b.value && (adminState.loadedPeriod === b.value || $("#reload").disabled))
+        return;
       adminState.period = b.value;
       await load();
     })
@@ -493,7 +637,9 @@
       if (active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
-    return users ? registrations(adminState.registrationOffset) : load();
+    if (users) return registrations(adminState.registrationOffset);
+    restoreSelection();
+    if (adminState.loadedPeriod !== adminState.period && !$("#reload").disabled) return load();
   }
   $("#reload").onclick = run(load);
   $("#reloadUsers").onclick = run(() => registrations(adminState.registrationOffset));
