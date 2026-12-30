@@ -295,6 +295,7 @@ def create_app(folder=None, seed=None, scheduler=True):
             "index.html",
             "app.js",
             "member.js",
+            "masonry.js",
             "telemetry.js",
             "style.css",
             "radar.svg",

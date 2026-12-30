@@ -11,11 +11,11 @@ const componentStyles = {
   "location-done": "du-btn-primary",
   "filter-toggle": "du-btn-ghost text-primary",
   topic: "du-btn-soft du-btn-primary after:content-['×']",
-  date: "du-card bg-violet-50 rounded-xl items-center justify-center w-13 sm:w-20 shrink-0 py-2 sm:py-3 gap-0.5 text-xs sm:text-sm text-violet-950 [&_b]:text-xl sm:[&_b]:text-2xl",
+  date: "du-card bg-violet-50 rounded-xl items-center justify-center w-13 shrink-0 py-2 gap-0.5 text-xs sm:text-sm text-violet-950 [&_b]:text-xl sm:[&_b]:text-2xl",
   event: "min-w-0 flex-1 space-y-1.5 wrap-anywhere",
-  line: "flex items-start gap-x-2 gap-y-1 flex-wrap pr-8 [&>a]:font-semibold [&>a]:text-base sm:[&>a]:text-lg [&>a:hover]:text-primary [&>small]:text-slate-500 [&>small]:text-xs [&>small]:pt-1",
+  line: "flex items-start gap-x-2 gap-y-1 flex-wrap pr-8 [&>a]:font-semibold [&>a]:text-base [&>a:hover]:text-primary [&>small]:text-slate-500 [&>small]:text-xs [&>small]:pt-1",
   mark: "du-btn-square absolute top-2 right-2 sm:top-3 sm:right-3 bg-white aria-pressed:text-primary aria-pressed:[&_svg]:fill-current",
-  meta: "flex flex-wrap gap-x-4 gap-y-1 text-slate-600 text-xs sm:text-sm [&_span]:inline-flex [&_span]:items-center [&_span]:gap-1",
+  meta: "flex flex-wrap gap-x-3 gap-y-1 text-slate-600 text-xs leading-5 [&_span]:inline-flex [&_span]:items-center [&_span]:gap-1",
   tags: "flex flex-wrap gap-1.5 empty:hidden",
   warning: "text-amber-700",
   empty: "du-alert du-alert-soft justify-center py-10",
@@ -25,7 +25,7 @@ const componentStyles = {
   heading: "flex justify-between items-center mb-2",
 };
 const elementStyles = {
-  article: "du-card flex-row items-start gap-3 sm:gap-5 bg-base-100 p-3 sm:p-4 border border-base-300 hover:border-violet-300 transition-colors [&_a]:hover:underline [&_details]:text-xs [&_details]:text-slate-500 [&_details_p]:mt-2 [&_details_p]:leading-6 [&_details_a]:text-primary [&_.meta_a]:text-primary",
+  article: "du-card flex-row items-start gap-3 bg-base-100 p-3 sm:p-4 border border-base-300 hover:border-violet-300 transition-colors [&_a]:hover:underline [&_details]:text-xs [&_details]:text-slate-500 [&_details_p]:mt-2 [&_details_p]:leading-6 [&_details_a]:text-primary [&_.meta_a]:text-primary",
   button: "du-btn du-btn-sm font-medium",
   summary: "cursor-pointer hover:text-primary",
 };
@@ -103,7 +103,7 @@ const bookmarks = memberBookmarks({
   redraw: async () => {
     if (!state) return;
     if (tab === "saved") {
-      $("#rows").replaceChildren();
+      replaceCards();
       $("output").textContent = "";
       state.items = [];
       await load();
@@ -792,6 +792,35 @@ function results() {
     })),
   };
 }
+// Masonry positions cards visually without changing their reading or tab order.
+const eventList = $("#rows");
+let masonry;
+const cardSizes = new ResizeObserver(() => masonry?.layout());
+function replaceCards(cards = []) {
+  cardSizes.disconnect();
+  eventList.replaceChildren(...cards);
+  if (!cards.length) {
+    masonry?.destroy();
+    masonry = null;
+    eventList.classList.remove("cascade");
+    return;
+  }
+  if (!window.Masonry) return;
+  eventList.classList.add("cascade");
+  if (!masonry) {
+    masonry = new Masonry(eventList, {
+      itemSelector: "article",
+      gutter: 12,
+      transitionDuration: 0,
+      resize: false,
+    });
+  } else {
+    masonry.reloadItems();
+    masonry.layout();
+  }
+  for (const card of cards) cardSizes.observe(card);
+}
+
 function eventCard(item, saved) {
   const card = node("article"),
     date = node("div", "", "date"),
@@ -814,18 +843,22 @@ function eventCard(item, saved) {
   link.target = "_blank";
   link.rel = "noreferrer";
   const mark = node("button", "", "mark");
-  const isSaved = bookmarks.matches(item, saved);
-  mark.setAttribute("aria-pressed", isSaved);
-  mark.title = isSaved ? "取消收藏" : "收藏活动";
-  mark.setAttribute("aria-label", mark.title);
+  function updateMark(collection) {
+    const saved = bookmarks.matches(item, collection);
+    mark.setAttribute("aria-pressed", saved);
+    mark.title = saved ? "取消收藏" : "收藏活动";
+    mark.setAttribute("aria-label", mark.title);
+  }
+  updateMark(saved);
   mark.append(icon("bookmark"));
   mark.onclick = guard(async () => {
     mark.disabled = true;
     try {
+      const isSaved = mark.getAttribute("aria-pressed") === "true";
       const all = await bookmarks.toggle(item, isSaved);
       activityAction(item, isSaved ? "unsave" : "save");
       if (tab === "saved") await updateFilters(true);
-      else card.replaceWith(eventCard(item, all));
+      else updateMark(all);
     } finally {
       mark.disabled = false;
     }
@@ -1020,9 +1053,7 @@ async function render(initial = false, mode = null) {
   intro.hidden = tab !== "saved" || bookmarks.loggedIn() || !saved.size;
   $("output").textContent = total;
   metrics?.clear();
-  $("#rows").replaceChildren(
-    ...rows.slice(0, pageSize).map((row) => eventCard(row, saved)),
-  );
+  replaceCards(rows.slice(0, pageSize).map((row) => eventCard(row, saved)));
   if (!rows.length) {
     const hint = alternatives?.length
       ? alternatives
@@ -1407,7 +1438,7 @@ async function navigate(target, id = null) {
   state = null;
   cancelKeywordSearch();
   metrics?.clear();
-  $("#rows").replaceChildren();
+  replaceCards();
   $("#history").replaceChildren();
   $("#health").replaceChildren();
   $("output").textContent = "";

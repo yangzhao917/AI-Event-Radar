@@ -100,12 +100,35 @@ def run(browser):
     def active(page, name):
         expect(page.locator("#dateShortcuts [aria-pressed=true]")).to_have_text(name)
 
+    def check_layout(page, columns):
+        page.wait_for_function(
+            """columns => {
+              const list = document.querySelector('#rows').getBoundingClientRect();
+              const cards = document.querySelectorAll('#rows article');
+              if (!cards.length) return false;
+              const bottoms = Array(columns).fill(list.top);
+              for (const card of cards) {
+                const box = card.getBoundingClientRect();
+                const column = box.left > list.left + 1 ? 1 : 0;
+                if (column >= columns || box.right > list.right + 1 ||
+                    Math.abs(box.top - Math.min(...bottoms)) > 1 ||
+                    box.top < bottoms[column] - 1) return false;
+                bottoms[column] = box.bottom + 12;
+              }
+              return bottoms.every(y => y > list.top) &&
+                Math.abs(Math.max(...bottoms) - list.bottom) < 1 &&
+                (columns !== 1 || cards[0].offsetWidth === Math.round(list.width));
+            }""",
+            arg=columns,
+        )
+
     mobile = open_page(BASE, 320)
     title = mobile.locator("#filterTitle")
     expect(title).to_have_attribute("aria-expanded", "false")
     for width in (320, 390, 768, 1024, 1440):
         mobile.set_viewport_size(dict(width=width, height=850))
         expect(title).to_have_attribute("aria-expanded", "true" if width > 900 else "false")
+        check_layout(mobile, 2 if width == 1440 else 1)
         assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
     mobile.set_viewport_size(dict(width=390, height=850))
     expect(title).to_have_attribute("aria-expanded", "false")
@@ -120,6 +143,7 @@ def run(browser):
     page.locator("#chat input").fill("湖北本周，仅用于测试的原始对话")
     page.locator("#chat button").click()
     expect(page.locator("output")).to_have_text("1")
+    check_layout(page, 1)
     active(page, "本周")
     expect(page.locator("#thread p").last).to_contain_text("找到 1 场活动")
     page.get_by_label("费用 免费", exact=True).click()
@@ -306,6 +330,12 @@ def run(browser):
     for count in (60, 90):
         page.locator("#more").click()
         expect(page.locator("#rows article")).to_have_count(count)
+        check_layout(page, 2)
+    details = page.locator("#rows article").first.locator("summary").last
+    details.click()
+    check_layout(page, 2)
+    details.click()
+    check_layout(page, 2)
     page.get_by_role("button", name="选择城市").click()
     search = page.get_by_label("搜索城市")
     search.fill("找不到")

@@ -2,3 +2,17 @@
 @source "../web/index.html";
 @source "../web/app.js";
 @source "../web/member.js";
+
+/* Keep a full-width list until two readable cards fit beside the filters. */
+#rows {
+  container-type: inline-size;
+}
+#rows > article {
+  width: 100%;
+  margin-bottom: 12px;
+}
+@container (min-width: 740px) {
+  #rows.cascade > article:not(:only-child) {
+    width: calc((100% - 12px) / 2);
+  }
+}
