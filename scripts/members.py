@@ -1,5 +1,6 @@
 """One phone session for bookmarks and role-gated administration."""
 
+import base64
 import hmac
 import json
 import os
@@ -20,6 +21,7 @@ from .admin_auth import (
 from .analytics import now
 from .event_filters import FILTER_LABELS
 
+LOGIN_BROWSER = "__Host-radar-login"
 LIFETIME = timedelta(days=30)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS member_sms (
@@ -221,7 +223,16 @@ def register(app, storage):
                 "UPDATE member_sms SET proof=%s WHERE id=%s",
                 (fingerprint("code", challenge, code), challenge),
             )
-        return jsonify(ok=True)
+        response = jsonify(ok=True)
+        response.set_cookie(
+            LOGIN_BROWSER,
+            secrets.token_urlsafe(32),
+            secure=True,
+            httponly=True,
+            samesite="Strict",
+            max_age=300,
+        )
+        return response
 
     def read_session(db, lock=False):
         return db.execute(
@@ -280,6 +291,13 @@ def register(app, storage):
             items=rows,
         )
 
+    def login_response(db, account, suffix, token, lifetime):
+        response = payload(db, dict(account=account, suffix=suffix), digest(token))
+        response.set_cookie(
+            COOKIE, token, secure=True, httponly=True, samesite="Lax", max_age=lifetime
+        )
+        return response
+
     @api.post("/login")
     def login():
         phone, code = request.json.get("phone"), request.json.get("code")
@@ -302,10 +320,37 @@ def register(app, storage):
             stamp = now()
             if (
                 not challenge
-                or not challenge["proof"]
                 or challenge["attempts"] >= 5
                 or stamp - challenge["sent"] >= timedelta(minutes=5)
             ):
+                return invalid
+            # An interrupted response can be delivered again only to the original
+            # browser and submission. Never create another session for a used code.
+            browser = request.cookies.get(LOGIN_BROWSER, "")
+            attempt = request.json.get("attempt")
+            token = None
+            if (
+                re.fullmatch("[A-Za-z0-9_-]{43}", browser)
+                and isinstance(attempt, str)
+                and re.fullmatch("[a-f0-9]{32}", attempt)
+            ):
+                key = fingerprint("login", challenge["id"], browser, attempt, code)
+                token = (
+                    base64.urlsafe_b64encode(bytes.fromhex(key)).decode().rstrip("=")
+                )
+            if not challenge["proof"]:
+                if token:
+                    existing = db.execute(
+                        """SELECT expires FROM member_sessions
+                           WHERE id=%s AND account=%s AND expires>%s""",
+                        (digest(token), account, stamp),
+                    ).fetchone()
+                    if existing and (
+                        COOKIE not in request.cookies or session_id() == digest(token)
+                    ):
+                        return login_response(
+                            db, account, phone[-4:], token, existing["expires"] - stamp
+                        )
                 return invalid
             if not hmac.compare_digest(
                 challenge["proof"], fingerprint("code", challenge["id"], code)
@@ -329,18 +374,12 @@ def register(app, storage):
                 phone_suffix=excluded.phone_suffix""",
                 (account, stamp, phone[-4:]),
             )
-            token = secrets.token_urlsafe(32)
+            token = token or secrets.token_urlsafe(32)
             db.execute(
                 "INSERT INTO member_sessions VALUES (%s,%s,%s,%s)",
                 (digest(token), account, phone[-4:], stamp + LIFETIME),
             )
-            response = payload(
-                db, dict(account=account, suffix=phone[-4:]), digest(token)
-            )
-        response.set_cookie(
-            COOKIE, token, secure=True, httponly=True, samesite="Lax", max_age=LIFETIME
-        )
-        return response
+            return login_response(db, account, phone[-4:], token, LIFETIME)
 
     @api.get("/session")
     @api.post("/favorites")
@@ -370,6 +409,9 @@ def register(app, storage):
         response = jsonify(authenticated=False, enabled=True)
         response.delete_cookie(
             "__Host-radar-session", secure=True, httponly=True, samesite="Strict"
+        )
+        response.delete_cookie(
+            LOGIN_BROWSER, secure=True, httponly=True, samesite="Strict"
         )
         response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="Lax")
         return response

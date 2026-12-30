@@ -159,6 +159,32 @@ class AccountTests(TestCase):
         self.assertFalse(self.get(self.a, "admin/session").json["authenticated"])
         self.assertEqual(self.get(self.a, "admin/registrations").status_code, 401)
 
+    def test_lost_login_response_recovers_only_original_session(self):
+        self.post(self.a, "member/send", phone=USER)
+        body = dict(
+            phone=USER, code=self.sms.call_args.args[1], attempt=uuid.uuid4().hex
+        )
+        first = self.post(self.a, "member/login", **body)
+        self.assertEqual(first.status_code, 200)
+        self.a.delete_cookie(admin_auth.COOKIE, domain="localhost")
+        self.assertFalse(self.get(self.a).json["authenticated"])
+        self.assertEqual(self.post(self.b, "member/login", **body).status_code, 403)
+        for change in [
+            dict(attempt=uuid.uuid4().hex),
+            dict(code="123456" if body["code"] != "123456" else "654321"),
+        ]:
+            self.assertEqual(
+                self.post(self.a, "member/login", **(body | change)).status_code, 403
+            )
+        retry = self.post(self.a, "member/login", **body)
+        self.assertEqual(first.json, retry.json)
+        self.assertTrue(self.get(self.a).json["authenticated"])
+        self.assertEqual(
+            self.db.execute("SELECT count(*) FROM member_sessions").fetchone()[0], 1
+        )
+        self.post(self.a, "member/logout", scope=retry.json["scope"])
+        self.assertEqual(self.post(self.a, "member/login", **body).status_code, 403)
+
     def test_expiry_limits_and_replay(self):
         self.assertEqual(
             self.a.post(

@@ -145,12 +145,17 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
     field("savedLogin").onclick =
       showDialog;
   field("memberClose").onclick = () => dialog.close();
-  dialog.onclose = () => form.reset();
+  let loginAttempt;
+  dialog.onclose = () => {
+    loginAttempt = null;
+    form.reset();
+  };
   send.onclick = () => {
     if (!phone.reportValidity()) return;
     const target = phone.value;
     submit(send, async () => {
       await api("member/send", { phone: target });
+      loginAttempt = null;
       feedback.textContent = "验证码已发送，5 分钟内有效。";
       code.focus();
       const until = Date.now() + 60000;
@@ -169,9 +174,35 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
   };
   form.onsubmit = (event) => {
     event.preventDefault();
-    const credentials = { phone: phone.value, code: code.value };
+    loginAttempt ??= Array.from(
+      crypto.getRandomValues(new Uint8Array(16)),
+      (byte) => byte.toString(16).padStart(2, "0"),
+    ).join("");
+    const credentials = {
+      phone: phone.value,
+      code: code.value,
+      attempt: loginAttempt,
+    };
     submit(field("memberSubmit"), async () => {
-      apply(await api("member/login", credentials));
+      let result;
+      try {
+        result = await api("member/login", credentials);
+      } catch (error) {
+        // Retry only a lost response, never a rejected code or an SMS send.
+        if (!(error instanceof TypeError || error instanceof SyntaxError))
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        if (!dialog.open || credentials.attempt !== loginAttempt) return;
+        try {
+          result = await api("member/login", credentials);
+        } catch (retryError) {
+          if (retryError instanceof TypeError || retryError instanceof SyntaxError)
+            throw Error("网络中断，请保持此窗口打开，恢复连接后再次点击「登录并同步」。");
+          throw retryError;
+        }
+      }
+      loginAttempt = null;
+      apply(result);
       form.reset();
       await finishLogin();
     });
