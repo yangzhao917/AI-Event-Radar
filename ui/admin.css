@@ -1,3 +1,97 @@
 @import "./theme.css";
 @source "../web/admin.html";
 @source "../web/admin.js";
+
+/* Use the available panel width, including in the two-column dashboard. */
+.report-table {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
+}
+.report-table :is(th, td) {
+  padding: .65rem .5rem;
+  white-space: nowrap;
+}
+.report-table td:first-child,
+#recent td:nth-child(2) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.report-table :is(th, td):not(:first-child) {
+  text-align: right;
+}
+.report-table .metric-label {
+  display: none;
+}
+@container (max-width: 23rem) {
+  .report-table :is(th, td) {
+    padding-inline: .25rem;
+  }
+  #registrationList td:first-child {
+    overflow-wrap: normal;
+  }
+}
+
+/* Multi-metric rows become compact records instead of squeezing the title. */
+@container (max-width: 32rem) {
+  .wide-report,
+  .wide-report tbody {
+    display: block;
+  }
+  .wide-report thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .wide-report tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem .75rem;
+    padding: .875rem .5rem;
+  }
+  .report-table .wide-report td {
+    display: block;
+    flex: 1 0 auto;
+    border: 0;
+    padding: 0;
+    text-align: left;
+    font-weight: 500;
+    line-height: 1.35rem;
+    max-width: 100%;
+  }
+  .wide-report td:first-child {
+    flex-basis: 100%;
+    font-weight: 600;
+  }
+  .wide-report .metric-label {
+    display: block;
+    font-size: .75rem;
+    line-height: 1.2rem;
+    color: var(--color-slate-500);
+    font-weight: 400;
+  }
+  #recent td:nth-child(2) {
+    flex-basis: 100%;
+    order: -1;
+    font-weight: 600;
+  }
+  #recent td:nth-child(2) .metric-label {
+    display: none;
+  }
+  #recent td:first-child {
+    flex-basis: auto;
+    white-space: nowrap;
+    align-self: end;
+    font-weight: 500;
+  }
+}
+
+@container (max-width: 19rem) {
+  #activities td:not(:first-child) {
+    flex: 0 0 calc((100% - 1.5rem) / 3);
+    min-width: max-content;
+  }
+}

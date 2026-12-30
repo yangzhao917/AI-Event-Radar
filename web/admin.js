@@ -90,7 +90,7 @@ async function registrations(offset) {
     ["累计注册", data.total],
     ["今日新增", data.today],
   ]);
-  table("#registrationList", ["注册时间（北京时间）", "手机尾号", "账号类型"],
+  table("#registrationList", ["注册时间", "手机尾号", "账号类型"],
     data.items.map((item) => [item.registered, item.suffix, item.role === "admin" ? "管理员" : "普通用户"]));
   $("#registrationPage").textContent = "第 " + (offset / 20 + 1) + " 页";
   $("#prevUsers").disabled = !offset;
@@ -141,14 +141,36 @@ function rank(name, items) {
   return a;
 }
 function table(id, head, rows) {
-  const table = el("table");
-  table.className = "du-table du-table-sm du-table-zebra [&_th]:whitespace-nowrap [&_td]:max-w-sm [&_td]:wrap-anywhere";
-  for (const [i, values] of [head, ...rows].entries()) {
-    const row = el("tr");
-    row.append(...values.map((x) => el(i ? "td" : "th", x)));
-    table.append(row);
+  const host = $(id);
+  host.classList.add("report-table");
+  if (!rows.length) {
+    host.replaceChildren(el("p", "暂无记录"));
+    return;
   }
-  $(id).replaceChildren(rows.length ? table : el("p", "暂无记录"));
+  const table = el("table");
+  table.className = "du-table du-table-sm du-table-zebra";
+  if (head.length >= 4) table.classList.add("wide-report");
+  const header = table.createTHead().insertRow();
+  for (const label of head) {
+    const cell = el("th", label);
+    cell.scope = "col";
+    header.append(cell);
+  }
+  const body = table.createTBody();
+  for (const values of rows) {
+    const row = body.insertRow();
+    values.forEach((value, index) => {
+      const cell = row.insertCell();
+      cell.textContent = value;
+      if (index && head.length >= 4) {
+        const label = el("span", head[index]);
+        label.className = "metric-label";
+        label.setAttribute("aria-hidden", "true");
+        cell.prepend(label);
+      }
+    });
+  }
+  host.replaceChildren(table);
 }
 function rate(n, total) {
   return total ? ((100 * n) / total).toFixed(1) + "%" : "—";
