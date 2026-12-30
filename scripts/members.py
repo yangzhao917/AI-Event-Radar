@@ -1,4 +1,4 @@
-"""Bookmark sessions share account identity, never the administrator credential."""
+"""One phone session for bookmarks and role-gated administration."""
 
 import hmac
 import json
@@ -15,13 +15,11 @@ from .admin_auth import (
     bridge,
     digest,
     same_origin,
-    revoke_admin,
-    COOKIE as ADMIN_COOKIE,
+    COOKIE,
 )
 from .analytics import now
 from .event_filters import FILTER_LABELS
 
-COOKIE = "__Host-radar-member"
 LIFETIME = timedelta(days=30)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS member_sms (
@@ -161,6 +159,11 @@ def register(app, storage):
     if enabled:
         with storage.db() as db:
             db.execute(SCHEMA)
+            # Recover first login for accounts created before registration tracking.
+            db.execute("""UPDATE radar_accounts a SET registered_at=s.created,phone_suffix=s.suffix
+                FROM (SELECT account, min(expires)-interval '30 days' AS created,
+                             min(suffix) AS suffix FROM member_sessions GROUP BY account) s
+                WHERE s.account=a.id AND a.registered_at IS NULL""")
 
     @api.before_request
     def protect():
@@ -233,12 +236,13 @@ def register(app, storage):
         if change and request.json.get("scope") != scope:
             return jsonify(error="登录账号已变化，请刷新页面。"), 409
         current = db.execute(
-            "SELECT revision FROM radar_accounts WHERE id=%s"
+            "SELECT revision,role FROM radar_accounts WHERE id=%s"
             + (" FOR UPDATE" if change else ""),
             (account,),
         ).fetchone()
         revision = current["revision"]
-        version = f"{scope}.{revision}"
+        role = current["role"]
+        version = f"{scope}.{role}.{revision}"
         if not change and request.headers.get("X-Favorites-Version") == version:
             return jsonify(unchanged=True)
         rows = db.execute(
@@ -266,9 +270,10 @@ def register(app, storage):
                 "UPDATE radar_accounts SET bookmarks=%s::jsonb,revision=revision+1 WHERE id=%s",
                 (encoded, account),
             )
-            version = f"{scope}.{revision + 1}"
+            version = f"{scope}.{role}.{revision + 1}"
         return jsonify(
             authenticated=True,
+            role=role,
             suffix=session["suffix"],
             scope=scope,
             version=version,
@@ -318,11 +323,12 @@ def register(app, storage):
                 (session_id(), stamp),
             )
             db.execute(
-                "INSERT INTO radar_accounts(id) VALUES (%s) ON CONFLICT DO NOTHING",
-                (account,),
+                """INSERT INTO radar_accounts(id,registered_at,phone_suffix) VALUES (%s,%s,%s)
+                ON CONFLICT(id) DO UPDATE SET
+                registered_at=coalesce(radar_accounts.registered_at, excluded.registered_at),
+                phone_suffix=excluded.phone_suffix""",
+                (account, stamp, phone[-4:]),
             )
-            if account != os.getenv("RADAR_PHONE_DIGEST"):
-                revoke_admin(db)
             token = secrets.token_urlsafe(32)
             db.execute(
                 "INSERT INTO member_sessions VALUES (%s,%s,%s,%s)",
@@ -349,16 +355,21 @@ def register(app, storage):
             return jsonify(error="登录已过期，请重新登录。"), 401
         return jsonify(authenticated=False, enabled=enabled)
 
+    @app.post("/api/admin/logout")
     @api.post("/logout")
     def logout():
+        same_origin()
+        if not enabled:
+            return jsonify(error="登录服务未启用"), 503
         with storage.db() as db:
-            if request.json.get("scope") != fingerprint("session", session_id()):
+            if request.path == "/api/member/logout" and request.json.get(
+                "scope"
+            ) != fingerprint("session", session_id()):
                 return jsonify(error="账号已变化，请刷新页面。"), 409
             db.execute("DELETE FROM member_sessions WHERE id=%s", (session_id(),))
-            revoke_admin(db)
         response = jsonify(authenticated=False, enabled=True)
         response.delete_cookie(
-            ADMIN_COOKIE, secure=True, httponly=True, samesite="Strict"
+            "__Host-radar-session", secure=True, httponly=True, samesite="Strict"
         )
         response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="Lax")
         return response

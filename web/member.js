@@ -11,6 +11,7 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
   const feedback = field("memberFeedback");
   const button = field("memberButton");
   const hint = field("bookmarkHint");
+  const fromAdmin = location.hash === "#admin-login";
   const key = "radarSaved";
   const signal = "radarBookmarksChanged";
   let member = null,
@@ -51,6 +52,7 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
     button.hidden = data.enabled === false;
     field("memberLabel").textContent = member ? "我的账号" : "登录";
     button.title = member ? "查看账号与收藏同步" : "手机号登录，同步收藏";
+    field("adminLink").hidden = field("adminEntry").hidden = member?.role !== "admin";
     form.hidden = !!member;
     field("memberProfile").hidden = !member;
     field("memberTitle").textContent = member ? "我的账号" : "登录同步收藏";
@@ -106,7 +108,9 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
     try {
       await mergeGuest();
       dialog.close();
-      notify("已同步 " + cloud.size + " 场收藏。");
+      if (fromAdmin && member.role === "admin") location.replace("/admin");
+      else if (fromAdmin) notify("已同步收藏。当前账号没有管理权限。");
+      else notify("已同步 " + cloud.size + " 场收藏。");
     } catch (error) {
       feedback.textContent =
         "本机收藏已保留，尚未合并。请重试。" + errorMessage(error);
@@ -244,5 +248,13 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
   setInterval(() => {
     if (member && !document.hidden) refresh();
   }, 30000);
-  return { items, matches, toggle, refresh, loggedIn: () => !!member };
+  async function start() {
+    await refresh();
+    if (fromAdmin) {
+      if (member?.role === "admin") location.replace("/admin");
+      else if (member) notify("当前账号只能同步收藏，无法访问管理后台。");
+      else showDialog();
+    }
+  }
+  return { items, matches, toggle, refresh, start, loggedIn: () => !!member };
 }

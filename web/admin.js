@@ -11,6 +11,9 @@ function reset() {
   sequence++;
   $("#dashboard").hidden = $("#logout").hidden = true;
   for (const id of [
+    "registrationList",
+    "registrationPage",
+    "registrationCount",
     "cards",
     "trend",
     "ranks",
@@ -35,7 +38,8 @@ function reset() {
   ])
     $("#" + id).replaceChildren();
   $("#login").hidden = false;
-  $("form").reset();
+  registrationRequest++;
+  $("#registrationList").closest("details").open = false;
 }
 async function api(name, body) {
   const response = await fetch(
@@ -53,12 +57,6 @@ async function api(name, body) {
     throw Error("请登录后查看统计");
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok && data.retryAfter) {
-    countdown(data.retryAfter);
-    $("#message").textContent = data.error;
-    $("#code").focus();
-    return data;
-  }
   if (!response.ok)
     throw Error(
       data.error ||
@@ -80,61 +78,31 @@ function run(fn) {
     }
   };
 }
-$("#send").onclick = run(async () => {
-  const phone = $("#phone"),
-    btn = $("#send");
-  if (!phone.reportValidity()) return;
-  btn.disabled = true;
-  try {
-    const sent = await api("send", { phone: phone.value });
-    if (sent.retryAfter) return;
-  } catch (err) {
-    btn.disabled = false;
-    throw err;
-  }
-  $("#message").textContent = "已授权号码将收到验证码，5 分钟内有效。";
-  $("#code").focus();
-  countdown(60);
-});
-let resendTimer;
-function countdown(seconds) {
-  const btn = $("#send");
-  btn.disabled = true;
-  clearInterval(resendTimer);
-  const until = Date.now() + seconds * 1000;
-  try {
-    sessionStorage.setItem("radarResend", String(until));
-  } catch {}
-  btn.textContent = seconds + " 秒后重发";
-  resendTimer = setInterval(() => {
-    seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
-    btn.textContent = seconds ? seconds + " 秒后重发" : "重新发送";
-    if (!seconds) {
-      btn.disabled = false;
-      clearInterval(resendTimer);
-    }
-  }, 1000);
+let registrationOffset = 0, registrationRequest = 0;
+async function registrations(offset) {
+  const token = ++registrationRequest;
+  const data = await api("registrations?offset=" + offset);
+  if (token !== registrationRequest) return;
+  registrationOffset = data.offset;
+  $("#registrationCount").textContent =
+    "累计注册 " + format(data.total) + " 人 · 今日新增 " + format(data.today) + " 人";
+  table("#registrationList", ["注册时间（北京时间）", "手机尾号", "账号类型"],
+    data.items.map((item) => [item.registered, item.suffix, item.role === "admin" ? "管理员" : "普通用户"]));
+  $("#registrationPage").textContent = "第 " + (offset / 20 + 1) + " 页";
+  $("#prevUsers").disabled = !offset;
+  $("#nextUsers").disabled = !data.hasMore;
+  $("#registrationPage").parentElement.hidden = !offset && !data.hasMore;
 }
-try {
-  const rest = Math.ceil(
-    (Number(sessionStorage.getItem("radarResend")) - Date.now()) / 1000,
-  );
-  if (rest > 0 && rest <= 60) countdown(rest);
-} catch {}
-$("form").onsubmit = run(async () => {
-  const button = $(".primary");
-  button.disabled = true;
-  try {
-    await api("login", { phone: $("#phone").value, code: $("#code").value });
-    $("form").reset();
-    await load();
-  } finally {
-    button.disabled = false;
-  }
-});
+$("#prevUsers").onclick = run(() => registrations(registrationOffset - 20));
+$("#nextUsers").onclick = run(() => registrations(registrationOffset + 20));
 $("#logout").onclick = run(async () => {
   await api("logout", {});
   reset();
+  try {
+    localStorage.setItem("radarBookmarksChanged", crypto.randomUUID());
+  } finally {
+    location.replace("/");
+  }
 });
 function cards(id, data) {
   $(id).replaceChildren(
@@ -394,12 +362,19 @@ document.querySelectorAll(".periods button").forEach(
       await load();
     })),
 );
-$("#reload").onclick = run(load);
-window.addEventListener(
-  "pageshow",
-  run(async () => {
-    reset();
-    if ((await api("session")).authenticated) await load();
-  }),
-);
+async function reload() {
+  await Promise.all([load(), registrations(0)]);
+}
+$("#reload").onclick = run(reload);
+const checkSession = run(async () => {
+  if (!(await api("session")).authenticated) reset();
+  else if ($("#dashboard").hidden) await reload();
+});
+window.addEventListener("pageshow", checkSession);
+window.addEventListener("storage", (event) => {
+  if (event.key === "radarBookmarksChanged") checkSession();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkSession();
+});
 window.addEventListener("pagehide", reset);

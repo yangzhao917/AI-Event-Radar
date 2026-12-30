@@ -1655,4 +1655,4 @@ $("#chat").onsubmit = guard(async (e) => {
 // Pasting another link that only changes the fragment does not reload the page.
 window.addEventListener("hashchange", () => location.reload());
 loading();
-bookmarks.refresh().finally(poll);
+bookmarks.start().finally(poll);

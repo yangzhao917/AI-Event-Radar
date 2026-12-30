@@ -376,6 +376,16 @@ def create_app(folder=None, seed=None, scheduler=True):
     def dashboard():
         return send_from_directory(WEB, "admin.html")
 
+    @app.get("/api/admin/registrations")
+    def registrations():
+        if not admin_auth.authorized(radar):
+            abort(401)
+        offset = request.args.get("offset", default=0, type=int)
+        if not 0 <= offset <= 10_000_000:
+            abort(400)
+        with radar.db() as db:
+            return jsonify(admin_auth.registrations(db, offset))
+
     @app.get("/api/admin/stats")
     def statistics():
         if not admin_auth.authorized(radar):

@@ -114,29 +114,50 @@ class AccountTests(TestCase):
             ).fetchone()[0],
             "user",
         )
+        self.assertEqual(self.get(self.a, "admin/registrations").status_code, 401)
+        self.assertEqual(self.get(self.a).json["role"], "user")
         scope = self.login(self.b, ADMIN)
-        self.assertFalse(self.get(self.b, "admin/session").json["authenticated"])
-        with patch("scripts.admin_auth.bridge", return_value="PASS") as service:
-            self.assertEqual(
-                self.post(self.a, "admin/login", phone=USER, code="123456").status_code,
-                403,
-            )
-            service.assert_not_called()
-            self.post(self.b, "admin/send", phone=ADMIN)
-            self.assertEqual(
-                self.post(
-                    self.b, "admin/login", phone=ADMIN, code="123456"
-                ).status_code,
-                200,
-            )
         self.assertTrue(self.get(self.b, "admin/session").json["authenticated"])
+        self.assertEqual(self.get(self.b).json["role"], "admin")
+        result = self.get(self.b, "admin/registrations")
+        self.assertEqual(result.status_code, 200)
+        self.assertNotIn(USER, result.text)
+        self.assertNotIn(ADMIN, result.text)
+        self.assertNotIn("bookmarks", result.text)
+        data = result.json
+        self.assertEqual((data["total"], data["today"]), (2, 2))
         self.assertEqual(
-            self.db.execute("SELECT count(*) FROM radar_accounts").fetchone()[0], 2
+            [(r["role"], r["suffix"]) for r in data["items"]],
+            [("admin", ADMIN[-4:]), ("user", USER[-4:])],
+        )
+        self.assertEqual(
+            self.get(self.b, "admin/registrations?offset=2").json["items"], []
+        )
+        self.assertEqual(
+            self.get(self.b, "admin/registrations?offset=-1").status_code, 400
         )
         self.db.execute("UPDATE radar_accounts SET role='user'")
         self.assertFalse(self.get(self.b, "admin/session").json["authenticated"])
         self.post(self.b, "member/logout", scope=scope)
         self.assertFalse(self.get(self.b).json["authenticated"])
+
+    def test_registration_count_uses_first_login(self):
+        self.login(self.a, USER)
+        self.db.execute(
+            "UPDATE radar_accounts SET registered_at=registered_at-interval '1 day'"
+        )
+        self.db.execute("UPDATE member_sms SET sent=sent-interval '2 minutes'")
+        self.login(self.b, USER)
+        self.login(self.a, ADMIN)
+        data = self.get(self.a, "admin/registrations").json
+        self.assertEqual((data["total"], data["today"]), (2, 1))
+
+    def test_admin_logout_ends_shared_session(self):
+        self.login(self.a, ADMIN)
+        self.assertEqual(self.post(self.a, "admin/logout").status_code, 200)
+        self.assertFalse(self.get(self.a).json["authenticated"])
+        self.assertFalse(self.get(self.a, "admin/session").json["authenticated"])
+        self.assertEqual(self.get(self.a, "admin/registrations").status_code, 401)
 
     def test_expiry_limits_and_replay(self):
         self.assertEqual(
