@@ -26,6 +26,8 @@ class SkillReleaseTests(unittest.TestCase):
             b"# radar-update-end"
         )[0]
         self.assertEqual(embedded, (PUBLIC.parent / "update.py").read_bytes())
+        signup = artifact.split(b"# radar-signup-start\n")[1].split(b"# radar-signup-end")[0]
+        self.assertEqual(signup, (PUBLIC.parent / "signup.py").read_bytes())
         self.assertIn(f'version: "{version}"', artifact.decode())
         self.assertIn(
             f'version: "{version}"', (PUBLIC.parents[1] / "SKILL.md").read_text()

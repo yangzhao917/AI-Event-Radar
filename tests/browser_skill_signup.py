@@ -93,7 +93,10 @@ class Registration(unittest.TestCase):
                     ui.get_by_label("邮箱").fill("demo@example.test")
                 if label == "确认提交一次" and self.change:
                     self.page.locator("input[name=name]").fill("changed")
-                ui.locator("#cancel" if label == self.cancel else "#ok").click()
+                self.assertNotIn(label, ["重新检查", "重新检查报名表"])
+                ui.locator(
+                    "#cancel" if label in (self.cancel, "核验回执") else "#ok"
+                ).click()
                 return wait(*a, **kw)
 
             with patch.object(ui, "wait_for_function", respond):

@@ -5,6 +5,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -13,25 +14,40 @@ FIELDS = {
     "手机号": "手机|手机号|手机号码|联系电话|电话|phone|mobile|tel|phonenumber|mobilephone",
     "邮箱": "电子邮件|电子邮箱|邮箱|邮箱地址|常用邮箱|email|emailaddress|youremail",
     "公司": "公司|单位|公司名称|工作单位|所在公司|组织|机构|company|organization|employer",
+    "微信": "微信|微信号|微信id|wechat|wechatid",
+    "主营类目": "主营类目|主营品类|主营产品类目|主营产品类别",
+    "主营跨境平台": "主营跨境平台|主要跨境平台|主营跨境电商平台",
     "职位": "职位|职务|岗位|jobtitle|position|role",
     "城市": "城市|所在城市|常驻城市|city",
     "个人主页": "个人主页|个人网站|website|homepage|personalwebsite",
     "个人介绍": "个人介绍|个人简介|自我介绍|bio|aboutyou",
     "兴趣方向": "兴趣方向|感兴趣的方向|interests",
 }
+ONE_TIME = {
+    "报名理由": "报名理由|报名原因|申请理由",
+    "参会目的": "参会目的|参与目的|参会目标",
+}
+SUBMITTED = "表单已提交，报名结果待核实"
 STATUS = {
-    "已报名": r"已报名|您已报名|你已报名|already registered|you.re registered",
-    "待审核": r"报名待审核|待审核|审核中|申请已提交|pending approval|request submitted",
-    "表单已提交，报名结果待核实": r"提交成功|提交完成|您的答卷已经提交|答卷提交成功|感谢您的参与|response submitted",
+    "已报名": r"(?:您|你)?已(?:经)?报名|already registered|you['’]re registered",
+    "待审核": (
+        r"(?:报名|申请|报名申请)?(?:待|等待|请等待|请耐心等待|正在等待)(?:主办方|主办单位|组织方)?(?:审核|审批)"
+        r"|(?:报名|申请|报名申请|主办方)?审核中|申请已提交|pending approval|request submitted|pending review"
+    ),
+    SUBMITTED: (
+        r"(?:报名申请|报名信息|报名|表单|问卷|您的答卷|答卷)?(?:已(?:经)?提交|提交成功|提交完成)"
+        r"|response submitted"
+    ),
     "候补": r"已加入候补名单|已加入候补|候补中|on the waitlist|waitlisted",
-    "报名成功": r"报名成功|提交报名成功|注册参会成功|registration (successful|confirmed)|you.re going",
-    "报名失败": r"报名失败|提交失败|registration failed",
+    "报名成功": r"报名成功|提交报名成功|注册参会成功|registration (successful|confirmed)|you['’]re going",
+    "报名失败": r"报名失败|提交失败|审核未通过|未通过审核|registration failed",
     "报名关闭": r"报名已截止|报名截止了|已售罄|名额已满|报名已结束|registration closed|sold out",
 }
 BLOCKED = re.compile(
     r"非免费|不免费|not free|已截止|报名结束|售罄|名额已满|已取消|已结束|(?<!视为)已报名|候补|已提交|未开放|"
     r"押金|已满员|名额不足|已过期|登录后|实名验证|身份证|护照|支付|付款|付费|收费|购票|票价|订单|保证金|验证码|人机验证|"
-    r"[¥￥$€£]\s*\d|\d\s*元|captcha|payment|checkout|sold out|"
+    r"[¥￥$€£]|\d\s*元|(?:价格|总价|合计|费用|报名费|服务费|手续费|price|total)\s*[:：]?\s*\d|"
+    r"(?:\b(?:cny|rmb|usd)\s*\d|\d\s*(?:cny|rmb|usd)\b)|captcha|payment|checkout|sold out|"
     r"\bpaid\b|deposit|cancelled|canceled|waitlist|registration closed|already registered|verification code",
     re.IGNORECASE,
 )
@@ -73,7 +89,7 @@ def field_name(text):
     return next(
         (
             key
-            for key, pattern in FIELDS.items()
+            for key, pattern in (FIELDS | ONE_TIME).items()
             if all(re.fullmatch(pattern, part) for part in parts)
         ),
         None,
@@ -101,17 +117,58 @@ def origin(url):
 
 
 def receipt(page):
-    # No body substring matches: event descriptions often mention “报名成功后”.
-    text = page.locator(
-        "h1:visible,h2:visible,h3:visible,[role=status]:visible,[role=alert]:visible,button:visible,.submit-success:visible,.success-title:visible,.base-form-container_success_title:visible"
-    ).all_inner_texts()
-    matches = {
-        state
-        for s in text
-        for state, pattern in STATUS.items()
-        if re.fullmatch(pattern, s.strip().rstrip("!！。."), re.IGNORECASE)
-    }
-    return matches.pop() if len(matches) == 1 else None
+    # Some sites render the receipt as plain lines, with no heading or ARIA role.
+    # Match the whole visible line, never a nested keyword in instructions or a label.
+    lines = page.evaluate(
+        """() => {
+            const ignored = 'nav,aside,footer,article,label,textarea,select,[contenteditable],'
+                + '[aria-hidden=true],.agreement,.terms,.instructions,.description,.event-description';
+            const lines = new Set();
+            for (const node of document.querySelectorAll(
+                'h1,h2,h3,button,[role=status],[role=alert],.submit-success,.success-title,'
+                + '.base-form-container_success_title,body,div,p,span,section,main,li,td,dd'
+            )) {
+                if (!node.getClientRects().length || node.closest(ignored)) continue;
+                if (!node.matches('button,h1,h2,h3,[role=status],[role=alert]')) {
+                    if (node.closest('form') || node.querySelector(ignored)) continue;
+                    if (getComputedStyle(node).display === 'inline' &&
+                        !node.parentElement.innerText.split(String.fromCharCode(10))
+                            .some(line => line.trim() === node.innerText.trim())) continue;
+                    if (node.childElementCount && !node.querySelector(':scope > br') &&
+                        ![...node.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+                }
+                if (getComputedStyle(node).visibility !== 'visible') continue;
+                for (const line of node.innerText.split(String.fromCharCode(10))) {
+                    if (line.length <= 80 &&
+                        /报名|审核|审批|提交|候补|答卷|参与|售罄|名额|参会|regist|waitlist|going|submit|pending|sold out/i.test(line))
+                        lines.add(line.trim());
+                }
+            }
+            return [...lines];
+        }"""
+    )
+    matches = set()
+    for line in lines:
+        line = re.sub(r"^(?:报名状态|申请状态|状态)\s*[:：]\s*", "", line)
+        line = line.strip("\u200b !！。.")
+        if re.fullmatch(
+            r"(?:报名申请|报名信息|申请|表单)?(?:已提交|提交成功)[，,。！! ]+"
+            + "(?:"
+            + STATUS["待审核"]
+            + ")",
+            line,
+        ):
+            matches.add("待审核")
+        for state, pattern in STATUS.items():
+            if re.fullmatch(pattern, line, re.IGNORECASE):
+                matches.add(state)
+    if len(matches) > 1:
+        matches.discard(SUBMITTED)
+    if "待审核" in matches or "候补" in matches:
+        matches.difference_update({"已报名", "报名成功"})
+    if not matches:
+        return None
+    return matches.pop() if len(matches) == 1 else "结果待核实"
 
 
 def platform(url):
@@ -162,14 +219,33 @@ def luma_free(page):
     )
 
 
+ZERO = r"0(?:\.0+)?"
+FREE_TOTAL = rf"(?:免费|[¥￥]?\s*{ZERO}\s*元?)"
+
+
+def price_text(text):
+    # Only normalize complete amounts. Never consume the first zero of 0.01,
+    # a price range or the last zero of 10元.
+    from unicodedata import normalize
+
+    text = normalize("NFKC", text)
+    return re.sub(
+        rf"(?<![\d.,+\-])(?:(?:票价|价格|总价|合计|报名费|费用)\s*:?\s*{FREE_TOTAL}|"
+        rf"[¥￥]\s*{ZERO}\s*元?|{ZERO}\s*元)(?=\s*(?:$|\n))",
+        "免费",
+        text,
+    )
+
+
+def available_free_ticket(ticket):
+    text = price_text(ticket.inner_text())
+    return FREE.search(text) and not BLOCKED.search(text)
+
+
 def free_ticket(page):
     tickets = page.locator("#hdx-tickets-pc:visible")
     choices = tickets.locator(".ticket-item:visible")
-    eligible = [
-        c
-        for c in choices.all()
-        if FREE.search(c.inner_text()) and not BLOCKED.search(c.inner_text())
-    ]
+    eligible = [c for c in choices.all() if available_free_ticket(c)]
     if len(eligible) != 1:
         return "请核对票种，未找到唯一可用免费票。"
     ticket = eligible[0]
@@ -187,11 +263,8 @@ def free_ticket(page):
     total = re.sub(r"\s+", "", footer.inner_text())
     step = footer.get_by_role("button", name="下一步", exact=True)
     if (
-        not re.search(
-            r"共1张[,，]合计[:：][¥￥]?0(?:\.0+)?(?:元)?(?:返回|下一步|$)", total
-        )
-        or BLOCKED.search(ticket.inner_text())
-        or not FREE.search(ticket.inner_text())
+        not re.fullmatch(rf"共1张[,，]合计[:：]{FREE_TOTAL}(?:返回)?下一步", total)
+        or not available_free_ticket(ticket)
         or step.count() != 1
         or not step.is_enabled()
         or not step.evaluate("b=>b.type==='button' && !b.form")
@@ -315,6 +388,44 @@ def mapped_fields(form, provider):
     return {k: v for k, v in mapping.items() if not field_value(v)}
 
 
+def hdx_step(page, region, form, action, method):
+    """Bind the external action to the selected ticket and current event."""
+    from urllib.parse import parse_qs
+
+    event = re.fullmatch(r"/event/(\d+)/?", urlsplit(page.url).path)
+    if not event or not action or method != "post":
+        return None
+    destination = urlsplit(action)
+    if (
+        destination.path != "/event/reg_submit"
+        or parse_qs(destination.query, keep_blank_values=True).get("id") != [event[1]]
+        or form.get_attribute("id") != "event_home_register_form"
+        or region.locator("form").count() != 1
+        or region.locator(".hdx-forms-footer:visible").count() != 1
+        or form.evaluate("""f=>[...f.elements].some(e=>
+             !f.contains(e) || (['submit','image'].includes(e.type) && e.getClientRects().length))""")
+    ):
+        return None
+    summary = re.sub(r"\s+", "", region.inner_text()).split("请填写报名表单")[0]
+    if (
+        re.findall(r"\d+张", summary) != ["1张"]
+        or summary.count("总价") != 1
+        or not re.fullmatch(
+            rf"已选票种.+?1张(?:价格[:：]?{FREE_TOTAL})?总价[:：]?{FREE_TOTAL}",
+            summary,
+        )
+    ):
+        return None
+    step = region.locator(".hdx-forms-footer button[type=button]:visible").filter(
+        has_text=re.compile(r"^\s*下一步\s*$")
+    )
+    if step.count() != 1 or not step.evaluate(
+        "b=>!b.form && !b.closest('form') && !b.hasAttribute('form')"
+    ):
+        return None
+    return step
+
+
 def inspect_form(page):
     site = origin(page.url)
     provider = platform(page.url)
@@ -369,12 +480,14 @@ def inspect_form(page):
     form = native.first if native.count() else region
     if form.evaluate("e=>!!e.closest('form') && !e.matches('form')"):
         return "请手动核对外层表单", None
-    text = region.inner_text() if region is not page else body
+    text = price_text(region.inner_text() if region is not page else body)
     if (
         BLOCKED.search(text)
-        or form.locator(
+        or (region if root is not None else form)
+        .locator(
             "input[type=password],input[autocomplete=one-time-code],iframe,input[type=file]"
-        ).count()
+        )
+        .count()
     ):
         return "涉及限制、费用或验证，请手动核对", None
     is_luma = (
@@ -410,20 +523,34 @@ def inspect_form(page):
         )
     candidates = [
         btn
-        for btn in form.locator(selectors).all()
+        for btn in region.locator(selectors).all()
         if SUBMIT.fullmatch(
             (btn.inner_text() or btn.get_attribute("value") or "").strip()
         )
     ]
-    if len(candidates) != 1:
+    external = False
+    steps = region.locator("button:visible, [role=button]:visible").filter(
+        has_text=re.compile(r"^\s*下一步\s*$")
+    )
+    if steps.count():
+        if provider != "活动行" or root is None or candidates or steps.count() != 1:
+            return "请手动核对多步报名流程", None
+        btn = hdx_step(page, region, form, action, method)
+        if btn is None:
+            return "请手动核对活动、票种和总价", None
+        external = True
+    elif len(candidates) == 1:
+        btn = candidates[0]
+    else:
         return "无法唯一确定报名按钮", None
-    btn = candidates[0]
     if btn.evaluate(
         """b=>['formaction','formmethod','formtarget','formnovalidate'].some(a=>b.hasAttribute(a)) || ('form' in b && b.form!==b.closest('form'))"""
     ):
         return "需手动核对提交按钮", None
-    if not is_luma and (
-        not FREE.search(form.inner_text())
+    if not external and not form.evaluate("(f,b)=>f.contains(b)", btn.element_handle()):
+        return "提交按钮不属于当前表单", None
+    if not (is_luma or external) and (
+        not FREE.search(price_text(form.inner_text()))
         or (root is None and (not action or btn.evaluate("b=>b.type!=='submit'")))
     ):
         btn = None
@@ -432,13 +559,156 @@ def inspect_form(page):
     return "可核对" if btn else "仅辅助填写，需手动提交", (form, btn, mapping)
 
 
+def focus(page):
+    page.bring_to_front()
+    if sys.platform != "darwin":
+        return
+    # Foreground only the headed Chrome launched by this assistant.
+    import subprocess
+
+    from playwright.sync_api import Error
+
+    try:
+        session = page.context.browser.new_browser_cdp_session()
+        try:
+            processes = session.send("SystemInfo.getProcessInfo")["processInfo"]
+            pid = next(
+                int(item["id"]) for item in processes if item["type"] == "browser"
+            )
+        finally:
+            session.detach()
+        script = f"ObjC.import('AppKit');$.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).activateWithOptions(3)"
+        subprocess.run(
+            ["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
+            capture_output=True,
+            timeout=3,
+            check=False,
+        )
+    except (Error, StopIteration, OSError, subprocess.TimeoutExpired):
+        return
+
+
+def private_answer():
+    import getpass
+    import warnings
+
+    if not sys.stdin.isatty():
+        raise RuntimeError("需要独立终端")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        return getpass.getpass("等待对话回复 > ").strip()
+
+
+def save_answers(store, old, answers):
+    selected = {k: v for k, v in answers.items() if k in FIELDS and v}
+    if not selected:
+        return
+    merged = {k: v for k, v in (old | selected).items() if k in FIELDS and v}
+    store.set_password(SERVICE, PROFILE, json.dumps(merged))
+    if json.loads(store.get_password(SERVICE, PROFILE) or "{}") != merged:
+        raise RuntimeError("资料未保存")
+
+
+def conversation(mapping, old, store, site):
+    """Only emit trusted field names. No values in argv, output or plaintext files."""
+    values = {k: old.get(k, "") if k in FIELDS else "" for k in mapping}
+    missing = [k for k in values if not values[k]]
+    if not store:
+        print("凭据库不可用，本次仅临时填写。", flush=True)
+    if missing:
+        print("本场缺项", "、".join(missing), flush=True)
+    pending = set(missing)
+    for key in missing:
+        if key not in pending:
+            continue
+        while key in pending:
+            n = len(missing) - len(pending) + 1
+            print(
+                f"第 {n}/{len(missing)} 项 · {key}"
+                + ("（仅本次）" if key in ONE_TIME else ""),
+                flush=True,
+            )
+            line = private_answer()
+            if line == "取消":
+                return None
+            if line == "本机填写":
+                return "local"
+            if line == "跳过":
+                pending.remove(key)
+                break
+            try:
+                answer = json.loads(line)
+            except ValueError:
+                answer = None
+            if (
+                not isinstance(answer, dict)
+                or not answer
+                or not set(answer) <= pending
+                or not all(
+                    isinstance(v, str)
+                    and v.strip()
+                    and len(v) <= 1000
+                    and v.isprintable()
+                    for v in answer.values()
+                )
+            ):
+                print("请按缺项名称提供非空文本。", flush=True)
+                continue
+            for name, value in answer.items():
+                values[name] = value.strip()
+                pending.remove(name)
+    supplied = {k: v for k, v in values.items() if v}
+    if not supplied:
+        return "local"
+    saveable = [k for k in missing if k in FIELDS and values[k]]
+    print("接收网站", site, "拟填写", "、".join(supplied), flush=True)
+    if store and saveable:
+        print("可保存至本机钥匙串", "、".join(saveable), flush=True)
+    while True:
+        print("等待本场填写授权（不提交）", flush=True)
+        decision = private_answer()
+        if decision == "取消":
+            return None
+        if decision == "本机填写":
+            return "local"
+        if decision == "授权填写":
+            return values, False
+        if decision == "保存并授权填写" and store and saveable:
+            return values, True
+
+
+def incomplete(form):
+    # Include custom required fields and consent controls outside native validation.
+    root = form.locator(
+        "xpath=ancestor-or-self::*[@id='hdx-forms-pc' or @id='hdx-form-pc' or contains(concat(' ',normalize-space(@class),' '),' hdx-register-form ')][1]"
+    )
+    region = root if root.count() else form
+    missing = []
+    controls = region.locator(
+        "input:visible,textarea:visible,select:visible,[contenteditable=true]:visible"
+    )
+    for field in controls.all():
+        if field.evaluate("""e=>!e.disabled && (e.matches(':invalid,[aria-invalid=true]') ||
+          ((e.required || e.getAttribute('aria-required')==='true' || e.closest('.is-required,.ant-form-item-required')) &&
+          (e.type==='checkbox' ? !e.checked : !String(e.value??e.innerText).trim())))"""):
+            missing.append(field_name(field.evaluate(QUESTIONS)) or "必填项")
+    consent = region.evaluate("""r=>[...r.querySelectorAll('input[type=checkbox],[role=checkbox]')].some(e=>{
+        const parent=e.closest('label,.el-checkbox,.agreement,.privacy,[role=checkbox]')||e.parentElement;
+        return parent.getClientRects().length && /同意|已阅读|服务协议|隐私政策|I agree/i.test(parent.innerText) &&
+            !(e.checked||e.getAttribute('aria-checked')==='true'||parent.classList.contains('is-checked'));
+    })""")
+    if consent:
+        missing.append("请本人审阅协议")
+    return list(dict.fromkeys(missing))
+
+
 def panel(ui, title, note, accept, fields=(), initial=None, remember=False):
     # Isolated offline context, no remote scripts or interpolation of user values.
     ui.set_content("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
     <title>AI 活动雷达 · 单场报名</title>
-    <style>body{max-width:32rem;margin:5vh auto;padding:1rem;font:16px/1.65 system-ui;color:#202038}
-    p{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block;margin:.7rem 0}
-    input:not([type=checkbox]){display:block;width:95%;padding:.55rem;font:inherit}
+    <style>body{max-width:32rem;margin:0 auto;padding:1rem;font:16px/1.65 system-ui;color:#202038}
+    p{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block;margin:.25rem 0}
+    input:not([type=checkbox]){display:block;width:95%;padding:.3rem;font:inherit}
     button{font:inherit;padding:.5rem 1rem;margin:.5rem .6rem 0 0;cursor:pointer}
     #ok{background:#613acc;color:white;border:0;border-radius:.4rem}</style>
     <h2></h2><p></p><main></main><button id="ok"></button><button id="cancel">取消</button></html>""")
@@ -455,7 +725,7 @@ def panel(ui, title, note, accept, fields=(), initial=None, remember=False):
       }
       if(remember){
         const label=document.createElement('label'), c=document.createElement('input');
-        c.type='checkbox';label.append(c,' 将以上资料保存至系统钥匙串');main.append(label);
+        c.type='checkbox';label.append(c,' 将通用资料保存至系统钥匙串（不含报名理由和参会目的）');main.append(label);
       }
       const ok=document.querySelector('#ok');ok.textContent=accept;
       ok.onclick=()=>{ok.disabled=true;window.choice=true};
@@ -470,8 +740,12 @@ def panel(ui, title, note, accept, fields=(), initial=None, remember=False):
             "remember": remember,
         },
     )
-    ui.bring_to_front()
-    ui.wait_for_function("typeof window.choice==='boolean'", timeout=600000)
+    print("本机窗口 ·", accept, flush=True)
+    focus(ui)
+    try:
+        ui.wait_for_function("typeof window.choice==='boolean'", timeout=1200000)
+    except Exception:  # noqa: BLE001 - closing a panel is cancellation, never confirmation
+        return None
     if not ui.evaluate("window.choice"):
         return None
     return ui.evaluate(
@@ -489,7 +763,13 @@ def profile(ui, mode):
         if store.get_password(SERVICE, PROFILE):
             store.delete_password(SERVICE, PROFILE)
         return "已删除"
-    old = json.loads(store.get_password(SERVICE, PROFILE) or "{}") if store else {}
+    try:
+        old = json.loads(store.get_password(SERVICE, PROFILE) or "{}") if store else {}
+        old = {k: v for k, v in old.items() if k in FIELDS and isinstance(v, str)}
+    except Exception:  # noqa: BLE001 - never print credential backend errors
+        if mode != "register":
+            return "无法访问系统钥匙串"
+        old, store = {}, None
     if mode == "profile":
         result = panel(
             ui, "报名资料", "空白字段不会保存。", "保存到系统钥匙串", FIELDS, old
@@ -503,18 +783,73 @@ def profile(ui, mode):
     return old, store
 
 
+def record_identity(site):
+    # Normalize only known event links. This does not grant trust to navigate aliases.
+    from urllib.parse import parse_qs
+
+    host = site.hostname or ""
+    path = unquote(site.path).rstrip("/")
+    if host == "huodongxing.com" or host.endswith(".huodongxing.com"):
+        event = re.fullmatch(r"/event/(\d+)(?:/register|/signup)?", path, re.IGNORECASE)
+        if event:
+            return "www.huodongxing.com/event/" + event[1]
+        if path.lower() in {"/event", "/event/detail", "/event/reg_submit"}:
+            ids = [
+                value
+                for name, values in parse_qs(site.query).items()
+                if name.lower() in {"id", "eventid", "event_id"}
+                for value in values
+            ]
+            if len(ids) == 1 and re.fullmatch(r"\d+", ids[0]):
+                return "www.huodongxing.com/event/" + ids[0]
+    if host in {"luma.com", "lu.ma"} and re.fullmatch(r"/[a-zA-Z0-9_-]+", path):
+        return "luma.com" + path
+    if host in {"modelscope.cn", "www.modelscope.cn"}:
+        event = re.fullmatch(
+            r"(/events/\d+)(?:/活动介绍|/form|/registration-form)?", path
+        )
+        if event:
+            return "modelscope.cn" + event[1]
+    return site.netloc.lower() + site.path.rstrip("/")
+
+
 def record_path(url, occurrence):
-    # Tracking parameters and title spelling must not make a second submission possible.
     site = urlsplit(url)
-    key = hashlib.sha256(
-        (site.netloc.lower() + site.path.rstrip("/") + "\n" + occurrence).encode()
-    ).hexdigest()
-    return Path.home() / ".local" / "state" / SERVICE / (key + ".status")
+    directory = Path.home() / ".local" / "state" / SERVICE
+
+    def path_for(identity):
+        key = hashlib.sha256((identity + "\n" + occurrence).encode()).hexdigest()
+        return directory / (key + ".status")
+
+    canonical = path_for(record_identity(site))
+    legacy = path_for(site.netloc.lower() + site.path.rstrip("/"))
+    if canonical != legacy and legacy.exists() and not canonical.exists():
+        return legacy
+    return canonical
+
+
+def same_event(page, url):
+    return (
+        len(page.context.pages) == 1
+        and origin(page.url) == origin(url)
+        and record_identity(urlsplit(page.url)) == record_identity(urlsplit(url))
+    )
+
+
+def cancellation(page, url, path, fallback="未提交"):
+    # A participant can finish on the official site while the assistant waits.
+    if not page.is_closed() and same_event(page, url):
+        status = receipt(page)
+        if status in STATUS and status != "报名关闭":
+            save_result(path, status)
+            return status
+    return fallback
 
 
 def review(form, btn, page):
     if (
         btn is None
+        or incomplete(form)
         or not btn.is_enabled()
         or btn.get_attribute("aria-disabled") == "true"
         or not form.evaluate(
@@ -526,6 +861,7 @@ def review(form, btn, page):
     return (
         page.url,
         form.evaluate("""f=>[f.action,f.method,f.innerText,
+        f.closest('#hdx-forms-pc,#hdx-form-pc,.hdx-register-form')?.innerText,
         [...(f.elements || f.querySelectorAll('input,select,textarea,button'))].map(e=>[e.name,e.type,e.value,e.checked,e.disabled]),
         [...f.querySelectorAll('[aria-checked],[aria-selected]')].map(e=>[e.getAttribute('aria-checked'),e.getAttribute('aria-selected')])]"""),
         btn.evaluate("b=>b.outerHTML"),
@@ -533,12 +869,13 @@ def review(form, btn, page):
 
 
 def submit_once(page, form, btn, expected, path):
+    if not expected or not same_event(page, expected[0]):
+        return "场次不匹配，未自动提交"
     state, info = inspect_form(page)
     if not info:
         return state
     if (
-        not expected
-        or info[1] is None
+        info[1] is None
         or review(form, btn, page) != expected
         or not btn.evaluate(
             "(b,current)=>b.isConnected && b===current", info[1].element_handle()
@@ -553,12 +890,17 @@ def submit_once(page, form, btn, expected, path):
         return "已有提交记录，停止重复提交"
     try:
         btn.click(timeout=5000)
-        for _ in range(30):
+        pending = None
+        for attempt in range(30):
             page.wait_for_timeout(500)
             if origin(page.url) != origin(expected[0]):
                 return "结果待核实"
             state = receipt(page)
-            if state:
+            if state == SUBMITTED and attempt < 5:
+                pending = state
+                continue
+            if state or (pending and attempt >= 5):
+                state = state or pending
                 path.write_text(state, encoding="utf8")
                 return state
     except Exception:  # noqa: BLE001 - never expose browser errors containing private data
@@ -566,7 +908,7 @@ def submit_once(page, form, btn, expected, path):
     return "结果待核实"
 
 
-def run(browser, mode, url, event, occurrence=""):
+def run(browser, mode, url, event, occurrence="", chat=False):
     if mode in ("profile", "forget"):
         ui = browser.new_context(offline=True).new_page()
         return profile(ui, mode)
@@ -609,15 +951,26 @@ def run(browser, mode, url, event, occurrence=""):
         )
     from playwright.sync_api import TimeoutError as NavigationTimeout
 
+    if not same_event(page, url):
+        return "报名页面已变化，请核对场次"
     try:
         hint = open_entry(page)
     except NavigationTimeout:
         hint = "页面加载较慢，请手动核对当前步骤。不要重复点击。"
-    changed = origin(page.url) != origin(url) or len(page.context.pages) != 1
+    changed = not same_event(page, url)
     if changed:
         hint = "报名入口指向其他页面，请手动核实接收网站，不会自动填写或提交。"
     ui = browser.new_context(offline=True).new_page()
-    if not panel(
+    if platform(page.url) == "活动行" and not changed:
+        try:
+            page.locator(
+                "#hdx-forms-pc:visible, #hdx-form-pc:visible, .hdx-register-form:visible"
+            ).first.wait_for(timeout=3500)
+        except NavigationTimeout:
+            pass
+    if chat:
+        focus(page)
+    if not chat and not panel(
         ui,
         event,
         (hint + "\n" if hint else "")
@@ -625,48 +978,70 @@ def run(browser, mode, url, event, occurrence=""):
         + origin(page.url),
         "检查报名表",
     ):
-        return "已取消"
+        return cancellation(page, url, path, "已取消")
     if changed or origin(page.url) != origin(url):
         return "报名网站已变化，请重新核对入口"
     if len(page.context.pages) > 1:
         return "打开了多个页面，请手动核对报名入口"
-    state, info = inspect_form(page)
-    if not info:
-        panel(ui, state, "未自动提交。请切回网页确认状态，必要时手动处理。", "关闭窗口")
-        return state
+    while True:
+        if not same_event(page, url):
+            return "报名入口已变化，未填写"
+        state, info = inspect_form(page)
+        if info:
+            break
+        if receipt(page) or state == "报名关闭":
+            return report_result(ui, page, state, path, target_site=origin(url))
+        if not panel(
+            ui,
+            state,
+            (hint + "\n" if hint else "")
+            + "请在活动页核对报名入口或亲自完成登录验证。不要重复报名。",
+            "重新检查报名表",
+        ):
+            return cancellation(page, url, path, "已取消")
     form, btn, mapping = info
     if platform(page.url) == "Luma" and form.get_attribute("action") == "#":
-        # Luma handles submission in JavaScript. Never allow a native GET fallback.
         form.evaluate("f=>f.addEventListener('submit',e=>e.preventDefault())")
     target = page.url
     if mapping:
         old, store = profile(ui, mode)
-        result = panel(
-            ui,
-            event,
-            origin(target) + "\n仅填写下列非空字段。网页可能即时保存，确认后再填入。",
-            "授权填写",
-            mapping,
-            old,
-            bool(store),
+        result = (
+            conversation(mapping, old, store, origin(target))
+            if chat and sys.stdin.isatty()
+            else "local"
         )
+        if result == "local":
+            result = panel(
+                ui,
+                event,
+                origin(target) + "\n授权后仅填写非空项，网页可能即时保存。",
+                "授权填写",
+                mapping,
+                {k: old[k] for k in mapping if k in old},
+                bool(store),
+            )
         if not result:
-            return "已取消"
+            return cancellation(page, url, path, "已取消")
         values, remember = result
         if remember:
-            store.set_password(
-                SERVICE,
-                PROFILE,
-                json.dumps({k: v for k, v in (old | values).items() if v}),
-            )
+            try:
+                save_answers(store, old, values)
+            except Exception:  # noqa: BLE001 - no keychain error details in output
+                print("钥匙串保存未确认，资料只用于本次填写", flush=True)
         state, latest = inspect_form(page)
-        if not latest or page.url != target or latest[2].keys() != mapping.keys():
+        if (
+            not latest
+            or not same_event(page, url)
+            or page.url != target
+            or latest[2].keys() != mapping.keys()
+        ):
             return "页面或字段已变化，未填写"
         for name, field in mapping.items():
             if values[name]:
                 _, current = inspect_form(page)
                 if (
-                    page.url != target
+                    not same_event(page, url)
+                    or page.url != target
                     or not current
                     or name not in current[2]
                     or not field.evaluate("(el,now)=>el===now", current[2][name])
@@ -675,49 +1050,111 @@ def run(browser, mode, url, event, occurrence=""):
                 ):
                     return "字段已变化，请手动核对"
                 field.fill(values[name], timeout=3000)
-                if not field_value(field):
-                    return "填写未生效，请人工核对"
-    page.bring_to_front()
+                field.press("Tab", timeout=2000)
+        page.wait_for_timeout(350)
+        if page.url != target:
+            return "填写时页面已变化，请核对"
+        failed = [
+            name
+            for name, field in mapping.items()
+            if values[name]
+            and (not field.is_visible() or field_value(field) != values[name])
+        ]
+        if failed:
+            print("需核对字段", "、".join(failed), flush=True)
+            if not panel(
+                ui,
+                event,
+                "请在活动页核对这些字段并自行修正：" + "、".join(failed),
+                "已核对字段",
+            ):
+                return cancellation(page, url, path)
+        else:
+            print(
+                "已核对填入字段",
+                "、".join(k for k, v in values.items() if v),
+                flush=True,
+            )
+    focus(page)
     if btn is None:
-        panel(
+        return manual_check(ui, page, path, origin(target), "仅辅助填写，未自动提交")
+    while True:
+        if not same_event(page, target):
+            return "请核对报名网站，未自动提交"
+        state, info = inspect_form(page)
+        if not info or info[1] is None or page.url != target:
+            if receipt(page):
+                return report_result(ui, page, state, path, origin(target))
+            return manual_check(ui, page, path, origin(target), "页面变化，未自动提交")
+        form, btn, _ = info
+        expected = review(form, btn, page)
+        if expected:
+            break
+        missing = incomplete(form)
+        if not panel(
             ui,
-            "需手动提交",
-            "请切回活动页核对并自行完成报名。关闭本窗口会同时关闭活动页。",
-            "关闭窗口",
-        )
-        return "仅辅助填写，未自动提交"
-    if not review(form, btn, page) and not panel(
-        ui,
-        event,
-        origin(target)
-        + "\n请先切回活动页检查资料、补齐必填项并自行审阅条款。确认零费用后返回。",
-        "已核对免费场次和资料",
-    ):
-        return "未提交"
-    state, info = inspect_form(page)
-    if not info or info[1] is None or page.url != target:
-        return state if not info else "页面已变化，未提交"
-    form, btn, _ = info
-    expected = review(form, btn, page)
-    if not expected:
-        return "表单未完成，未提交"
+            event,
+            "请在报名网页补齐资料并亲自审阅协议，完成后返回。\n"
+            + "、".join(missing or ["请检查页面提示"]),
+            "重新检查",
+        ):
+            return cancellation(page, url, path)
     if not panel(
         ui,
         "确认提交报名",
         event
         + "\n"
         + origin(target)
-        + "\n请切回报名页核对资料、场次、条款和费用。仅确认这场免费报名，确认后立即提交。",
+        + "\n请切到报名页核对资料、场次、条款和费用。确认后只点击一次「"
+        + (btn.inner_text().strip() or "提交")
+        + "」，可能直接提交或要求验证。",
         "确认提交一次",
     ):
-        return "未提交"
+        return cancellation(page, url, path)
     state = submit_once(page, form, btn, expected, path)
+    if state == "结果待核实" or "变化" in state:
+        return manual_check(ui, page, path, origin(target), state)
+    return report_result(ui, page, state, path, origin(target))
+
+
+def save_result(path, state):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not path.exists() or path.read_text(encoding="utf8") in {
+        "结果待核实",
+        SUBMITTED,
+    }:
+        path.write_text(state, encoding="utf8")
+
+
+def report_result(ui, page, state, path, target_site):
+    if origin(page.url) == target_site and state in STATUS and state != "报名关闭":
+        save_result(path, state)
+    print("报名状态", state, flush=True)
     panel(
         ui,
         state,
-        "请在活动标签页核对回执并自行保存凭证。结果不明时不要重复报名。",
+        "请在活动页核对回执并自行保存凭证。结果不明时不要重复报名。",
         "关闭窗口",
     )
+    return state
+
+
+def manual_check(ui, page, path, site, state):
+    while origin(page.url) == site:
+        current = receipt(page)
+        if current and current != "结果待核实":
+            return report_result(ui, page, current, path, site)
+        if not panel(
+            ui,
+            state,
+            "请切到活动页核对，若有验证请本人完成。不要重复报名。取消将关闭窗口。",
+            "核验回执",
+        ):
+            current = receipt(page) if origin(page.url) == site else None
+            if current in STATUS and current != "报名关闭":
+                save_result(path, current)
+                return current
+            break
     return state
 
 
@@ -727,6 +1164,7 @@ def main():
     parser.add_argument("--url", default="")
     parser.add_argument("--event", default="")
     parser.add_argument("--date", default="")
+    parser.add_argument("--chat", action="store_true")
     args = parser.parse_args()
     if args.mode == "register":
         from datetime import date
@@ -737,6 +1175,9 @@ def main():
             args.date = date.fromisoformat(args.date).isoformat()
         except ValueError:
             parser.error("需要活动名和未过期的日期 YYYY-MM-DD")
+        if record_path(args.url, args.date).exists():
+            print("已有提交记录，停止重复提交")
+            return
     try:
         from playwright.sync_api import Error, sync_playwright
 
@@ -747,7 +1188,7 @@ def main():
                 )
             except Error:
                 browser = pw.chromium.launch(headless=args.mode == "inspect")
-            print(run(browser, args.mode, args.url, args.event, args.date))
+            print(run(browser, args.mode, args.url, args.event, args.date, args.chat))
             browser.close()
     except ImportError:
         print("需要 Python Playwright 和可用的 Chrome 或 Chromium")

@@ -87,18 +87,26 @@ python3 "$R/scripts/search.py" current.json --business 企业落地 --kind 工�
 
 ## 单场报名
 
-按[报名规则](../skill-install/public/SKILL.md#单场报名)核对原始活动和免费场次。仓库版可在独立 Python 环境安装 `python3 -m pip install playwright keyring`，已有 Chrome 可直接使用，也可运行 `python3 -m playwright install chromium`。仅查询无需这些依赖。
+[公开 Skill](../skill-install/public/SKILL.md#单场报名) 列出报名规则和命令用法。仓库版可在独立 Python 环境安装 `python3 -m pip install playwright keyring`，已有 Chrome 可直接使用，也可运行 `python3 -m playwright install chromium`。仅查询无需这些依赖。
 
 | 平台 | 助手可完成的步骤 |
 | --- | --- |
-| 活动行 | 打开票种，只有明确的一种可用免费票时才协助选票 |
+| 活动行 | 核对唯一可用免费票和单张零元合计，识别票种区外的「下一步」按钮 |
 | Luma | 打开报名弹窗，核验零价票及可报名状态 |
 | 魔搭社区 | 识别报名入口，登录、扫码和外链由本人处理 |
 | 腾讯问卷、问卷星、飞书表单及标准网页 | 识别常用字段，经授权填写兼容的空白项 |
 
-仅在网页明确免费、场次唯一且表单兼容时，才可由本人确认后提交一次。登录、验证码、补答问题和同意条款由本人操作。待审核或候补时请等待主办方通知。
+仅处理明确免费的单场报名。每场先核对网站与资料，授权后才填表。仍缺必填项时保留窗口，方便本人补答、完成验证和审阅协议。提交前请再次核对场次与费用。待审核、候补或结果不明时不要重复报名。
+
+### 资料与隐私
+
+- 已填或已保存的资料不重复问。按「第 1/3 项」显示本场缺项进度，每次只问一项。可以一次答多项，也可跳过。跳过的必填项仍需在网页补齐。
+- 报名理由和参会目的只用于本场，不保存到系统凭据库。聊天记录可能保留回答，敏感信息请在本机面板填写。不要发送密码、验证码或证件。
+- 可通过 `keyring` 将常用资料保存到系统凭据库，之后复用。资料检查只在控制台显示字段名，不输出值。凭据库不可用时仅本次填写。
+
+### 仓库版命令
 
 - `python3 -I skill-install/signup.py inspect --url "$url"` 只检查公开表单。
-- `python3 -I skill-install/signup.py register --url "$url" --event "$event" --date "$date"` 打开本地窗口。日期为开场日 YYYY-MM-DD。请在活动页和确认页间切换，确认前可以取消。关闭窗口后独立会话结束。
+- `python3 -I skill-install/signup.py register --chat --url "$url" --event "$event" --date "$date"` 在交互终端启动对话。去掉 `--chat` 可改用本机面板。日期为开场日 YYYY-MM-DD。请在活动页和确认页间切换，确认前可以取消。关闭窗口后独立会话结束。
 - `profile` 编辑系统凭据库中的报名资料，`forget` 删除这些资料，不撤销第三方报名。仅填写识别出的空白字段。
 - 提交前在 `~/.local/state/ai-event-radar/` 按域名、路径、日期的摘要记录状态，不存表单内容。同一路径同一天只尝试一次，可能拦截共用入口的其他活动。不同入口或设备无法共享记录，请先查平台。结果不明时不要重试。
