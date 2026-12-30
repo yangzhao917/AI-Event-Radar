@@ -98,15 +98,26 @@ let state,
 const keyword = $(".results input[type=search]"),
   sort = $("select"),
   thread = $("#thread");
-const favorites = () =>
-  new Map(JSON.parse(localStorage.getItem("radarSaved") || "[]"));
+const bookmarks = memberBookmarks({
+  api, notify, sourceUrls, errorMessage,
+  redraw: async () => {
+    if (!state) return;
+    if (tab === "saved") {
+      $("#rows").replaceChildren();
+      $("output").textContent = "";
+      state.items = [];
+      await load();
+    } else if (tab === "discover") await render();
+  },
+});
+const favorites = bookmarks.items;
 const fmt = (iso) => iso.slice(0, 16).replace("T", " ");
 function notify(message = "") {
   $("#alert").hidden = !message;
   $("#alert").textContent = message;
 }
-async function api(path, body, signal) {
-  const headers = { "Content-Type": "application/json" };
+async function api(path, body, signal, extraHeaders = {}) {
+  const headers = { "Content-Type": "application/json", ...extraHeaders };
 
   const options = body
     ? { method: "POST", headers, body: JSON.stringify(body), signal }
@@ -124,6 +135,7 @@ async function api(path, body, signal) {
     }
   }
   const value = res.ok ? await res.json() : await res.json().catch(() => ({}));
+  if (res.status === 413 && path === "member/favorites") throw Error("本机收藏过多，请减少收藏后再同步。");
   if (res.status === 413) throw Error("这段话有点长，试试只保留地点、时间和活动主题。");
   if (path === "refresh" && res.status === 409)
     throw Error("活动正在更新，完成后会自动刷新页面。");
@@ -173,7 +185,9 @@ function sourceUrls(item) {
   return [
     ...new Set([
       item.url,
-      ...(item.sources || item.signupSources || []).map((x) => x.url),
+      ...(item.registration ? [item.registration] : []),
+      ...(item.sources || []).map((x) => x.url),
+      ...(item.signupSources || []).map((x) => x.url),
       ...(item.registrations || []).map((x) => x.url),
     ]),
   ];
@@ -807,20 +821,21 @@ function eventCard(item, saved) {
   link.target = "_blank";
   link.rel = "noreferrer";
   const mark = node("button", "", "mark");
-  const urls = sourceUrls(item);
-  const isSaved = urls.some((url) => saved.has(url));
+  const isSaved = bookmarks.matches(item, saved);
   mark.setAttribute("aria-pressed", isSaved);
   mark.title = isSaved ? "取消收藏" : "收藏活动";
   mark.setAttribute("aria-label", mark.title);
   mark.append(icon("bookmark"));
-  mark.onclick = guard(() => {
-    const all = favorites();
-    if (isSaved) urls.forEach((url) => all.delete(url));
-    else all.set(item.url, item);
-    localStorage.setItem("radarSaved", JSON.stringify([...all]));
-    activityAction(item, isSaved ? "unsave" : "save");
-    if (tab === "saved") updateFilters(true);
-    else card.replaceWith(eventCard(item, all));
+  mark.onclick = guard(async () => {
+    mark.disabled = true;
+    try {
+      const all = await bookmarks.toggle(item, isSaved);
+      activityAction(item, isSaved ? "unsave" : "save");
+      if (tab === "saved") await updateFilters(true);
+      else card.replaceWith(eventCard(item, all));
+    } finally {
+      mark.disabled = false;
+    }
   });
   line.append(
     link,
@@ -1362,9 +1377,12 @@ async function load() {
   $("#stamp").textContent = run.checked
     ? "更新于 " + fmt(run.checked).slice(5)
     : "暂无更新";
+  $("#savedLogin").hidden = tab !== "saved" || bookmarks.loggedIn() || $("#memberButton").hidden;
   $("#intro").textContent =
     tab === "saved"
-      ? "收藏保存在这个浏览器里。清除网站数据后，收藏也会被删除。"
+      ? bookmarks.loggedIn()
+        ? "收藏已同步到你的账号。用同一手机号登录，换设备也能查看。"
+        : "收藏只保存在这个浏览器里。清除网站数据后，本机收藏也会被删除。"
       : snapshot
         ? "正在查看过去收录的活动。想了解最新安排，请查看主办方的活动页面。"
         : "说说你想参加什么活动，地点和时间都可以加上。想缩小范围？试试追问“只看免费的”。";
@@ -1636,9 +1654,5 @@ $("#chat").onsubmit = guard(async (e) => {
 });
 // Pasting another link that only changes the fragment does not reload the page.
 window.addEventListener("hashchange", () => location.reload());
-window.addEventListener("storage", () => {
-  if (state && tab === "saved") guard(load)();
-  else if (state) render();
-});
 loading();
-poll();
+bookmarks.refresh().finally(poll);

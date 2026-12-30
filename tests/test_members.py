@@ -1,0 +1,177 @@
+"""Run against an isolated PostgreSQL schema. SMS delivery is stubbed at the socket."""
+
+import os
+import secrets
+import uuid
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
+
+from scripts import admin_auth, members
+from scripts.webapp import create_app
+
+ORIGIN = "https://localhost"
+ADMIN = "13900000001"
+USER = "13900000002"
+OTHER = "13900000003"
+
+
+@skipUnless(os.getenv("RADAR_TEST_PG"), "Requires PostgreSQL")
+class AccountTests(TestCase):
+    def setUp(self):
+        import psycopg
+        from psycopg.conninfo import make_conninfo
+
+        schema = "account_test_" + uuid.uuid4().hex
+        db = psycopg.connect(os.environ["RADAR_TEST_PG"], autocommit=True)
+        self.addCleanup(db.close)
+        db.execute("CREATE SCHEMA " + schema)
+        self.addCleanup(db.execute, "DROP SCHEMA " + schema + " CASCADE")
+        db.execute("SET search_path TO " + schema)
+        self.db = db
+        env = patch.dict(
+            os.environ,
+            RADAR_DATABASE_URL=make_conninfo(
+                os.environ["RADAR_TEST_PG"], options="-csearch_path=" + schema
+            ),
+            RADAR_ORIGIN=ORIGIN,
+            RADAR_PHONE_SECRET=secrets.token_hex(),
+            RADAR_MEMBER_SECRET=secrets.token_hex(),
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ["RADAR_PHONE_DIGEST"] = admin_auth.account_id(ADMIN)
+        self.app = create_app(scheduler=False)
+        self.app.testing = True
+        self.a = self.app.test_client()
+        self.b = self.app.test_client()
+        sms = patch("scripts.members.bridge", return_value="PASS")
+        self.sms = sms.start()
+        self.addCleanup(sms.stop)
+
+    def post(self, c, path, **data):
+        return c.post(
+            "/api/" + path, base_url=ORIGIN, json=data, headers={"Origin": ORIGIN}
+        )
+
+    def get(self, c, path="member/session"):
+        return c.get("/api/" + path, base_url=ORIGIN)
+
+    def login(self, c, phone=USER):
+        self.assertEqual(self.post(c, "member/send", phone=phone).status_code, 200)
+        task, code, to = self.sms.call_args.args
+        self.assertEqual((task, to), ("member-send", phone))
+        response = self.post(c, "member/login", phone=phone, code=code, role="admin")
+        self.assertTrue(response.json["authenticated"])
+        self.assertNotIn(phone, response.text)
+        self.assertIn("HttpOnly", response.headers["Set-Cookie"])
+        return response.json["scope"]
+
+    def test_union_sync_logout_and_isolation(self):
+        sa = self.login(self.a)
+        row = dict(
+            url="https://example.org/event",
+            tags={},
+            sources=[dict(url="https://example.org/alias")],
+        )
+        other = dict(url="https://example.org/other", tags={})
+
+        def save(c, scope, **changes):
+            return self.post(c, "member/favorites", scope=scope, **changes)
+
+        save(self.a, sa, add=[row])
+        self.db.execute("UPDATE member_sms SET sent=sent-interval '61 seconds'")
+        sb = self.login(self.b)
+        self.assertEqual(len(self.get(self.b).json["items"]), 1)
+        self.assertEqual(len(save(self.b, sb, add=[row, other]).json["items"]), 2)
+        self.assertEqual(len(self.get(self.a).json["items"]), 2)
+        self.assertEqual(save(self.b, sa, remove=[other["url"]]).status_code, 409)
+        save(self.a, sa, remove=[row["sources"][0]["url"]])
+        self.assertEqual(self.get(self.b).json["items"][0]["url"], other["url"])
+        self.assertEqual(
+            save(
+                self.b, sb, add=[dict(url="javascript:alert(1)", tags={})]
+            ).status_code,
+            400,
+        )
+        self.assertEqual(self.post(self.a, "member/logout", scope=sa).status_code, 200)
+        self.assertFalse(self.get(self.a).json["authenticated"])
+        self.assertEqual(save(self.a, sa, add=[row]).status_code, 401)
+        self.login(self.a, OTHER)
+        self.assertEqual(self.get(self.a).json["items"], [])
+        self.assertEqual(len(self.get(self.b).json["items"]), 1)
+        self.db.execute("UPDATE member_sessions SET expires=now() - interval '1 day'")
+        self.assertFalse(self.get(self.b).json["authenticated"])
+
+    def test_roles(self):
+        self.login(self.a)
+        self.assertEqual(self.get(self.a, "admin/stats").status_code, 401)
+        self.assertEqual(self.post(self.a, "timer", enabled=True).status_code, 403)
+        self.assertFalse(self.get(self.a, "admin/session").json["authenticated"])
+        self.assertEqual(
+            self.db.execute(
+                "SELECT role FROM radar_accounts WHERE id=%s",
+                (admin_auth.account_id(USER),),
+            ).fetchone()[0],
+            "user",
+        )
+        scope = self.login(self.b, ADMIN)
+        self.assertFalse(self.get(self.b, "admin/session").json["authenticated"])
+        with patch("scripts.admin_auth.bridge", return_value="PASS") as service:
+            self.assertEqual(
+                self.post(self.a, "admin/login", phone=USER, code="123456").status_code,
+                403,
+            )
+            service.assert_not_called()
+            self.post(self.b, "admin/send", phone=ADMIN)
+            self.assertEqual(
+                self.post(
+                    self.b, "admin/login", phone=ADMIN, code="123456"
+                ).status_code,
+                200,
+            )
+        self.assertTrue(self.get(self.b, "admin/session").json["authenticated"])
+        self.assertEqual(
+            self.db.execute("SELECT count(*) FROM radar_accounts").fetchone()[0], 2
+        )
+        self.db.execute("UPDATE radar_accounts SET role='user'")
+        self.assertFalse(self.get(self.b, "admin/session").json["authenticated"])
+        self.post(self.b, "member/logout", scope=scope)
+        self.assertFalse(self.get(self.b).json["authenticated"])
+
+    def test_expiry_limits_and_replay(self):
+        self.assertEqual(
+            self.a.post(
+                "/api/member/send",
+                base_url=ORIGIN,
+                json=dict(phone=USER),
+                headers={"Origin": "https://elsewhere.example"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(self.post(self.a, "member/send", phone=USER).status_code, 200)
+        self.assertEqual(self.post(self.a, "member/send", phone=USER).status_code, 429)
+        code = self.sms.call_args.args[1]
+        wrong = "111111" if code != "111111" else "222222"
+        for _ in range(5):
+            self.assertEqual(
+                self.post(self.a, "member/login", phone=USER, code=wrong).status_code,
+                403,
+            )
+        self.assertEqual(
+            self.post(self.a, "member/login", phone=USER, code=code).status_code, 403
+        )
+        self.login(self.a, OTHER)
+        self.assertEqual(
+            self.post(
+                self.b, "member/login", phone=OTHER, code=self.sms.call_args.args[1]
+            ).status_code,
+            403,
+        )
+        self.post(self.b, "member/send", phone=ADMIN)
+        self.db.execute("UPDATE member_sms SET sent=sent-interval '6 minutes'")
+        self.assertEqual(
+            self.post(
+                self.b, "member/login", phone=ADMIN, code=self.sms.call_args.args[1]
+            ).status_code,
+            403,
+        )

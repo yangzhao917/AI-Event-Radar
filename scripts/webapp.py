@@ -13,7 +13,7 @@ from pathlib import Path
 
 from flask import Flask, abort, jsonify, request, send_from_directory
 
-from . import admin_auth, analytics
+from . import admin_auth, analytics, members
 from .catalog import catalog, record
 from .conversation import MODEL, TOPIC_GROUPS, InputTooLong, plan_search
 from .dedup import consolidate, decisions, review_pending, review_table
@@ -265,6 +265,8 @@ def create_app(folder=None, seed=None, scheduler=True):
                 origin or request.host_url.rstrip("/"),
             ):
                 abort(403)
+            if request.endpoint == "member.favorites":
+                request.max_content_length = 8 * 1024 * 1024
             if request.endpoint == "chat":
                 request.max_content_length = 8 * 1024 * 1024
                 if (
@@ -292,6 +294,7 @@ def create_app(folder=None, seed=None, scheduler=True):
         if name not in (
             "index.html",
             "app.js",
+            "member.js",
             "telemetry.js",
             "style.css",
             "radar.svg",
@@ -354,6 +357,7 @@ def create_app(folder=None, seed=None, scheduler=True):
     last_refresh = {}
 
     admin_auth.register(app, radar)
+    members.register(app, radar)
     if radar.dsn:
         analytics.install(radar)
         if scheduler:

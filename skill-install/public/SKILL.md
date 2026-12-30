@@ -2,7 +2,7 @@
 name: ai-event-radar
 description: 通过 AI 活动雷达查询近期和未来的 AI 活动，优先中国（含港澳台）。用于按来源、竞赛类别、城市、日期、技术、商业方向、活动类型、参与门槛和价值筛选，查询报名入口、跨渠道去重统计、检查渠道覆盖、整理活动周报与公告草稿。
 metadata:
-  version: "1.0.4"
+  version: "1.0.5"
   author: "Yang Zhao"
   homepage: "https://bonjour.bio/yangzhao"
   attribution: "Made by Yang Zhao"
@@ -188,7 +188,7 @@ conditions, result, link = search(conditions, site=[])
 
 - 同一活动只展示一次，保留所有来源和不同报名入口。按网址合并 url、sources、signupSources、registrations、registration，标明渠道及用途。不要把同一大会下的分论坛或不同场次再次合并。主办方原页优先，未核实的余票、价格、门槛或场地要明示。未结束不代表仍可报名。
 - 统计时用 liveCount 表示未结束场数，dedup.before 和 after 表示智能合并前后的未结束数量，pending 是整个窗口待复核的记录对数。分渠道统计每场的 tags.site 去重后各计一次，不能直接加总当作场次。用 health 检查各页的 lastSuccess、stale 和 error。采集历史按原始记录统计。不要将公开渠道覆盖量宣称为平台全量。
-- 输出查询时间、符合条件的总数、活动名、城市、日期、时间、地点、费用和报名入口。结果多时分批输出。只有明确需要时才生成公告草稿，保留报名限制和完整 URL。链接过期或冲突单列。网页收藏仅保存在用户浏览器，不能通过公开接口读取。
+- 输出查询时间、符合条件的总数、活动名、城市、日期、时间、地点、费用和报名入口。结果多时分批输出。只有明确需要时才生成公告草稿，保留报名限制和完整 URL。链接过期或冲突单列。未登录时网页收藏保存在当前浏览器，手机号登录后可跨设备同步。请勿读取私人收藏、索取验证码或代用户登录。
 
 
 ## 内置版本检查器

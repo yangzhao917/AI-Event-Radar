@@ -1,4 +1,4 @@
-// Isolated, socket-activated helper. Only the configured recipient can receive messages.
+// Isolated, socket-activated helper. Admin verification remains bound to the configured recipient.
 const {
   default: Client,
   SendSmsVerifyCodeRequest,
@@ -15,16 +15,18 @@ const config = new $OpenApiUtil.Config({
 });
 const client = new Client(config);
 async function run(line) {
-  const { task, code } = JSON.parse(line);
-  const phoneNumber = env.RADAR_ADMIN_PHONE;
+  const { task, code, phone } = JSON.parse(line);
+  const member = task === "member-send";
+  if (member && (typeof phone !== "string" || !/^\d{6}$/.test(code))) return "FAIL";
+  const phoneNumber = member ? phone : env.RADAR_ADMIN_PHONE;
   if (!/^1[3-9][0-9]{9}$/.test(phoneNumber)) return "ERROR";
-  if (task === "send") {
+  if (task === "send" || member) {
     const res = await client.sendSmsVerifyCode(
       new SendSmsVerifyCodeRequest({
         phoneNumber,
         signName: env.ALIYUN_PNVS_SIGN_NAME,
         templateCode: env.ALIYUN_PNVS_TEMPLATE_CODE,
-        templateParam: JSON.stringify({ code: "##code##", min: "5" }),
+        templateParam: JSON.stringify({ code: member ? code : "##code##", min: "5" }),
         codeLength: 6,
         codeType: 1,
         validTime: 300,

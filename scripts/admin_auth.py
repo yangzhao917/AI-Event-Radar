@@ -1,4 +1,4 @@
-"""Single administrator SMS login. The isolated PNVS helper owns the SMS credentials."""
+"""Account roles and elevated administrator sessions. PNVS credentials stay isolated."""
 
 import hashlib
 import hmac
@@ -17,20 +17,41 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS radar_login(id int PRIMARY KEY, sent timestamp, attempts int DEFAULT 0, active boolean DEFAULT false);
 INSERT INTO radar_login(id) VALUES (1) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS radar_sms_quota(at timestamp NOT NULL);
+CREATE TABLE IF NOT EXISTS radar_accounts (
+ id text PRIMARY KEY, role text NOT NULL DEFAULT 'user' CHECK(role IN ('user','admin')),
+ revision bigint NOT NULL DEFAULT 0, bookmarks jsonb NOT NULL DEFAULT '[]'
+);
 CREATE TABLE IF NOT EXISTS radar_sessions(id text PRIMARY KEY, expires timestamp NOT NULL);
+ALTER TABLE radar_sessions ADD COLUMN IF NOT EXISTS account text REFERENCES radar_accounts(id);
 """
 
 
-def bridge(task, code=""):
+def bridge(task, code="", phone=None):
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(15)
         sock.connect("/run/radar-sms.sock")
-        sock.sendall(json.dumps(dict(task=task, code=code)).encode() + b"\n")
+        sock.sendall(
+            json.dumps(dict(task=task, code=code, phone=phone)).encode() + b"\n"
+        )
         return sock.makefile("rb").readline(32).strip().decode()
 
 
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def account_id(phone):
+    # Both login surfaces identify the same account. Never accept a role from the browser.
+    return hmac.new(
+        os.environ["RADAR_PHONE_SECRET"].encode(), phone.encode(), "sha256"
+    ).hexdigest()
+
+
+def revoke_admin(db):
+    db.execute(
+        "DELETE FROM radar_sessions WHERE id=%s",
+        (digest(request.cookies.get(COOKIE, "")),),
+    )
 
 
 def authorized(storage):
@@ -40,8 +61,9 @@ def authorized(storage):
     with storage.db() as db:
         return bool(
             db.execute(
-                "SELECT 1 FROM radar_sessions WHERE id=%s AND expires>%s",
-                (digest(token), now()),
+                """SELECT 1 FROM radar_sessions s JOIN radar_accounts a ON s.account=a.id
+                   WHERE s.id=%s AND s.expires>%s AND a.role='admin' AND a.id=%s""",
+                (digest(token), now(), os.getenv("RADAR_PHONE_DIGEST", "")),
             ).fetchone()
         )
 
@@ -57,16 +79,33 @@ def register(app, storage):
     if storage.dsn:
         with storage.db() as db:
             db.execute(SCHEMA)
+            admin = os.getenv("RADAR_PHONE_DIGEST", "")
+            db.execute(
+                "UPDATE radar_accounts SET role='user' WHERE role='admin' AND id<>%s",
+                (admin,),
+            )
+            db.execute(
+                "DELETE FROM radar_sessions WHERE expires<=%s OR account<>%s",
+                (now(), admin),
+            )
+            if re.fullmatch("[a-f0-9]{64}", admin) and os.getenv("RADAR_PHONE_SECRET"):
+                db.execute(
+                    """INSERT INTO radar_accounts(id,role) VALUES(%s,'admin')
+                              ON CONFLICT(id) DO UPDATE SET role='admin'""",
+                    (admin,),
+                )
+                # Existing single-admin sessions retain only their original lifetime.
+                db.execute(
+                    "UPDATE radar_sessions SET account=%s WHERE account IS NULL",
+                    (admin,),
+                )
 
     @app.post("/api/admin/logout")
     def logout():
         same_origin()
         if storage.dsn:
             with storage.db() as db:
-                db.execute(
-                    "DELETE FROM radar_sessions WHERE id=%s",
-                    (digest(request.cookies.get(COOKIE, "")),),
-                )
+                revoke_admin(db)
         response = jsonify(ok=True)
         response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="Strict")
         return response
@@ -91,9 +130,7 @@ def register(app, storage):
             return generic
         expected = os.environ.get("RADAR_PHONE_DIGEST", "")
         secret = os.environ.get("RADAR_PHONE_SECRET", "")
-        if not secret or not hmac.compare_digest(
-            expected, hmac.new(secret.encode(), phone.encode(), "sha256").hexdigest()
-        ):
+        if not secret or not hmac.compare_digest(expected, account_id(phone)):
             return (jsonify(ok=True), 200) if send else generic
         with storage.db() as db:
             state = db.execute(
@@ -151,10 +188,15 @@ def register(app, storage):
                 return jsonify(ok=True)
             db.execute("UPDATE radar_login SET active=false WHERE id=1")
             db.execute("DELETE FROM radar_sessions WHERE expires<=%s", (stamp,))
+            if not db.execute(
+                "SELECT 1 FROM radar_accounts WHERE id=%s AND role='admin'", (expected,)
+            ).fetchone():
+                return generic
+            revoke_admin(db)
             token = secrets.token_urlsafe(32)
             db.execute(
-                "INSERT INTO radar_sessions VALUES (%s,%s)",
-                (digest(token), stamp + timedelta(hours=12)),
+                "INSERT INTO radar_sessions(id,expires,account) VALUES (%s,%s,%s)",
+                (digest(token), stamp + timedelta(hours=12), expected),
             )
         response = jsonify(ok=True)
         response.set_cookie(
