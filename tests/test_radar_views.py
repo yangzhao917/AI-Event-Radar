@@ -147,6 +147,18 @@ class RadarViews(unittest.TestCase):
         self.assertEqual(query(rows, dict(sort="date", limit=1))["items"], [rows[-1]])
         self.assertEqual(query(rows, dict(limit=50))["items"][-1], rows[0])
 
+    def test_incremental_results(self):
+        rows = self.data["items"]
+        full = query(rows, dict(limit=50))
+        page = query(rows, dict(offset=2, limit=2))
+        self.assertEqual(page["items"], full["items"][2:4])
+        self.assertEqual(page["previousUrl"], full["items"][1]["url"])
+        self.assertEqual(page["total"], full["total"])
+        self.assertEqual(query(rows, dict(offset=50))["items"], [])
+        for invalid in (-1, True, "2", 50001):
+            with self.assertRaises(ValueError):
+                query(rows, dict(offset=invalid))
+
     def test_latest_first_within_priority_groups(self):
         rows = [dict(listing(i), ended=False, date=f"2030-01-0{i}") for i in range(1, 5)]
         for row in rows[:2]:

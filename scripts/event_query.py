@@ -67,6 +67,7 @@ def query(rows, params):
     topics = params.get("topics", [])
     keyword = params.get("keyword", "")
     limit = params.get("limit", 30)
+    offset = params.get("offset", 0)
     sort = params.get("sort", "")
     if (
         not isinstance(filters, dict)
@@ -75,6 +76,8 @@ def query(rows, params):
         or not isinstance(keyword, str)
         or len(keyword) > 500
         or not isinstance(sort, str)
+        or type(offset) != int
+        or not 0 <= offset <= 50000
         or type(limit) != int
         or not 1 <= limit <= 50000
         or period not in ("全部", *STATUSES)
@@ -149,7 +152,10 @@ def query(rows, params):
         found.sort(key=lambda r: r.get("change") != "新增")
     elif sort and sort != "date":
         found.sort(key=lambda r: sort not in r["tags"]["value"])
-    result = dict(items=found[:limit], total=len(found), facets=facet_options(facets))
+    result = dict(items=found[offset : offset + limit], total=len(found), facets=facet_options(facets))
+    if offset:
+        # Detect a shifted page boundary after a background collection.
+        result["previousUrl"] = found[offset - 1]["url"] if offset <= len(found) else None
     if not found:
         result["alternatives"] = [
             dict(label=label, count=count)

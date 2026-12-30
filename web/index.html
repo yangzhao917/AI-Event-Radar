@@ -300,13 +300,10 @@
               id="chosen"
             ></div>
             <div id="rows">正在加载活动…</div>
-            <button
-              class="du-btn du-btn-soft du-btn-primary mt-5"
-              hidden=""
-              id="more"
-            >
-              加载更多
-            </button>
+            <div id="more" class="min-h-1 text-center text-sm text-slate-500" hidden>
+              <span role="status" hidden>加载中…</span>
+              <button class="du-btn du-btn-soft du-btn-primary" hidden>加载失败，点击重试</button>
+            </div>
           </section>
         </div>
       </div>

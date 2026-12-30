@@ -328,8 +328,9 @@ def run(browser):
     page = open_page(BASE + "?fee=免费", 1280)
     url = page.url
     for count in (60, 90):
-        page.locator("#more").click()
+        page.locator("#more").scroll_into_view_if_needed()
         expect(page.locator("#rows article")).to_have_count(count)
+        assert calls[-1]["offset"] == count - 30 and calls[-1]["limit"] == 30
         check_layout(page, 2)
     details = page.locator("#rows article").first.locator("summary").last
     details.click()
@@ -348,6 +349,24 @@ def run(browser):
     shared = open_page(url, 1280)
     expect(shared.locator("#rows article")).to_have_count(30)
     shared.close()
+
+    mobile = open_page(url, 390)
+    first = mobile.locator("#rows article").first
+    first.locator("summary").last.click()
+    mobile.route("**/api/events", lambda route: route.fulfill(status=503, json={}), times=1)
+    mobile.locator("#more").scroll_into_view_if_needed()
+    expect(mobile.locator("#more button")).to_be_visible()
+    expect(mobile.locator("#rows article")).to_have_count(30)
+    mobile.locator("#more button").click()
+    expect(mobile.locator("#rows article")).to_have_count(60)
+    for count in [90, int(mobile.locator("output").inner_text())]:
+        mobile.locator("#more").scroll_into_view_if_needed()
+        expect(mobile.locator("#rows article")).to_have_count(count)
+    check_layout(mobile, 1)
+    expect(first.locator("details").last).to_have_attribute("open", "")
+    expect(mobile.locator("#more")).to_be_hidden()
+    mobile.close()
+
     page.get_by_role("button", name="选择城市").click()
     for city, count in (("城市11", "6"), ("城市10", "12")):
         page.get_by_label("搜索城市").fill(city)

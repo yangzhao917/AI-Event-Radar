@@ -103,6 +103,7 @@ const bookmarks = memberBookmarks({
   redraw: async () => {
     if (!state) return;
     if (tab === "saved") {
+      stopSearch();
       replaceCards();
       $("output").textContent = "";
       state.items = [];
@@ -977,8 +978,89 @@ function eventCard(item, saved) {
   if (tab === "discover" && !snapshot) metrics?.watch(card, item.url);
   return card;
 }
+function eventQuery(limit) {
+  return {
+    filters, period: periodView, dates, topics,
+    expandTopics: expandTopics && topics.length > 0,
+    exclude, keyword: keyword.value, sort: sort.value, limit,
+  };
+}
+
+const more = $("#more");
+const progress = $("#more span");
+const retry = $("#more button");
+let stopPagination;
+
+function watchNextPage(rows, total, remote) {
+  const loaded = Math.min(pageSize, rows.length);
+  if (loaded >= total || !loaded) return;
+  const request = new AbortController();
+  const params = remote ? structuredClone(eventQuery(30)) : null;
+  let offset = loaded;
+  let lastUrl = rows[offset - 1].url;
+  let busy = false;
+  const observer = new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting && retry.hidden) appendPage();
+  }, { rootMargin: "0px 0px 480px" });
+
+  function stop() {
+    observer.disconnect();
+    request.abort();
+    more.hidden = true;
+    retry.onclick = null;
+  }
+
+  async function appendPage() {
+    if (busy || request.signal.aborted) return;
+    busy = true;
+    observer.disconnect();
+    retry.hidden = true;
+    progress.hidden = false;
+    try {
+      let items;
+      if (remote) {
+        const page = await api("events", { ...params, offset }, request.signal);
+        if (request.signal.aborted) return;
+        if (!Object.hasOwn(page, "previousUrl")) throw Error("分页数据不完整");
+        if (page.total !== total || page.previousUrl !== lastUrl) {
+          // A new snapshot can move rows across pages. Refresh the prefix once.
+          return render();
+        }
+        items = page.items;
+      } else {
+        items = rows.slice(offset, offset + 30);
+      }
+      if (!items.length) return stop();
+      const saved = favorites();
+      const cards = items.map((item) => eventCard(item, saved));
+      eventList.append(...cards);
+      masonry?.appended(cards);
+      for (const card of cards) cardSizes.observe(card);
+      offset += items.length;
+      lastUrl = items.at(-1).url;
+      pageSize = Math.ceil(offset / 30) * 30;
+      syncSearchUrl();
+      if (offset >= total) stop();
+      else observer.observe(more);
+    } catch (error) {
+      if (!request.signal.aborted) retry.hidden = false;
+    } finally {
+      if (!request.signal.aborted) progress.hidden = true;
+      busy = false;
+    }
+  }
+
+  stopPagination = stop;
+  progress.hidden = retry.hidden = true;
+  retry.onclick = appendPage;
+  more.hidden = false;
+  observer.observe(more);
+}
+
 let searchRequest, typingTimer;
 function stopSearch() {
+  stopPagination?.();
+  stopPagination = null;
   clearTimeout(typingTimer);
   searchRequest?.abort();
   $(".results").removeAttribute("aria-busy");
@@ -1007,17 +1089,7 @@ async function render(initial = false, mode = null) {
       try {
         page = await api(
           "events",
-          {
-            filters,
-            period: periodView,
-            dates,
-            topics,
-            expandTopics: expandTopics && topics.length > 0,
-            exclude,
-            keyword: keyword.value,
-            sort: sort.value,
-            limit: pageSize,
-          },
+          eventQuery(pageSize),
           request.signal,
         );
       } catch (e) {
@@ -1072,7 +1144,7 @@ async function render(initial = false, mode = null) {
     }
     $("#rows").append(empty);
   }
-  $("#more").hidden = total <= pageSize;
+  watchNextPage(rows, total, remote);
   const chosen = $("#chosen");
   // A shared link or AI follow-up may still select tags outside the sidebar.
   const visible = { ...filters };
@@ -1442,7 +1514,6 @@ async function navigate(target, id = null) {
   $("#history").replaceChildren();
   $("#health").replaceChildren();
   $("output").textContent = "";
-  $("#more").hidden = true;
   tab = target;
   history.replaceState(
     null,
@@ -1552,10 +1623,6 @@ toggleFilters(compact.matches);
 compact.onchange = () => toggleFilters(compact.matches);
 $("#filterTitle").append(icon("down"));
 $("#filterTitle").onclick = () => toggleFilters(!$("#filters").hidden);
-$("#more").onclick = () => {
-  pageSize += 30;
-  render();
-};
 let searchDelay, pendingSearch;
 function finishKeywordSearch() {
   if (!pendingSearch) return;
