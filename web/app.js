@@ -81,7 +81,14 @@ const maxSearchTerms = 48;
 const eventStatuses = ["进行中", "已结束"];
 const remoteLocations = new Set(["线上", "在线", "线上+线下"]);
 const initialTab = location.hash.slice(1).split("&", 1)[0];
-const initialRun = new URLSearchParams(location.search).get("run");
+// Import legacy search links once. Reloads use the current history entry.
+if (location.search || location.hash.includes("=")) {
+  const params = location.search.slice(1);
+  const text = location.hash.slice(1);
+  const route = ["saved", "history", "health", "timer"].includes(initialTab) ? "#" + initialTab : "";
+  history.replaceState({ params, text }, "", location.pathname + route);
+}
+const initialRun = new URLSearchParams(history.state?.params).get("run");
 let state,
   tab = ["health", "history", "saved"].includes(initialTab) ? initialTab : "discover",
   snapshot = tab === "discover" && /^[1-9]\d{0,14}$/.test(initialRun) ? Number(initialRun) : null,
@@ -505,7 +512,7 @@ function filterPanel(facets) {
         toggle.setAttribute("aria-expanded", expandedSites);
         toggle.onclick = () => {
           expandedSites = !expandedSites;
-          syncSearchUrl();
+          saveSearchState();
           filterPanel(facets);
           panel.querySelector(".filter-toggle")?.focus({ preventScroll: true });
         };
@@ -599,9 +606,7 @@ function recordSearch(total, mode) {
       exclude,
     });
 }
-// URLs contain applied filters, never the original chat or bookmarked events.
-// Keep free text in the fragment so it is not sent with the page request.
-function syncSearchUrl() {
+function saveSearchState() {
   if (!state || !["discover", "saved"].includes(tab)) return;
   const params = new URLSearchParams();
   const text = new URLSearchParams();
@@ -616,21 +621,10 @@ function syncSearchUrl() {
   if (sort.value !== "date") params.set("sort", sort.value);
   if (keyword.value) text.set("q", keyword.value);
   for (const topic of topics) text.append(expandTopics ? "subject" : "topic", topic);
-  const fragment = [tab === "saved" ? "saved" : "", text.toString()]
-    .filter(Boolean)
-    .join("&");
-  const url =
-    location.pathname +
-    (params.size ? "?" + params : "") +
-    (fragment ? "#" + fragment : "");
-  // Keep presentation local to this history entry, out of shared links.
+  const view = { params: params.toString(), text: text.toString(), pageSize, expandedSites };
   const previous = history.state;
-  if (
-    url !== location.pathname + location.search + location.hash ||
-    previous?.pageSize !== pageSize ||
-    previous?.expandedSites !== expandedSites
-  )
-    history.replaceState({ pageSize, expandedSites }, "", url);
+  if (Object.keys(view).some((key) => view[key] !== previous?.[key]))
+    history.replaceState(view, "");
 }
 function restoreSearch() {
   const view = history.state;
@@ -638,8 +632,8 @@ function restoreSearch() {
       view.pageSize <= 50000 && view.pageSize % 30 === 0)
     pageSize = view.pageSize;
   expandedSites = view?.expandedSites === true;
-  const params = new URLSearchParams(location.search);
-  const text = new URLSearchParams(location.hash.slice(1));
+  const params = new URLSearchParams(view?.params);
+  const text = new URLSearchParams(view?.text);
   const localRows = tab === "saved" || snapshot ? source() : [];
   for (const key of Object.keys(state.labels)) {
     if (!params.has(key)) continue;
@@ -687,23 +681,6 @@ function restoreSearch() {
     .map((topic) => [...topic].slice(0, 500).join(""));
 }
 
-let copyTimer;
-const copySearch = $("#copySearch");
-copySearch.onclick = async () => {
-  syncSearchUrl();
-  try {
-    await navigator.clipboard.writeText(location.href);
-    $("#copySearch svg").replaceWith(icon("check"));
-    $("#copySearch span").textContent = "已复制";
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      $("#copySearch svg").replaceWith(icon("link"));
-      $("#copySearch span").textContent = "复制链接";
-    }, 1800);
-  } catch {
-    window.prompt("请复制筛选链接", location.href);
-  }
-};
 function updateFilters(initial = false, mode = "filter") {
   if (!initial) cancelKeywordSearch();
   syncDateButtons();
@@ -1046,7 +1023,7 @@ function watchNextPage(rows, total, remote) {
       offset += items.length;
       lastUrl = items.at(-1).url;
       pageSize = Math.ceil(offset / 30) * 30;
-      syncSearchUrl();
+      saveSearchState();
       if (offset >= total) stop();
       else observer.observe(more);
     } catch (error) {
@@ -1075,7 +1052,7 @@ function stopSearch() {
 async function render(initial = false, mode = null) {
   if (!state || tab === "history" || tab === "health") return;
   stopSearch();
-  syncSearchUrl();
+  saveSearchState();
   const remote = tab === "discover" && !snapshot;
   let rows, total, alternatives, facets;
   if (remote) {
@@ -1442,7 +1419,6 @@ async function load() {
   if (firstView && ["discover", "saved"].includes(tab)) restoreSearch();
   else setDateRange(dates, dateShortcut);
   firstView = false;
-  copySearch.hidden = tab !== "discover";
   const entering = !$("#loading").hidden;
   $("#loading").hidden = true;
   busy(state.busy);
@@ -1644,7 +1620,7 @@ function cancelKeywordSearch() {
 }
 keyword.oninput = () => {
   pageSize = 30;
-  syncSearchUrl();
+  saveSearchState();
   cancelKeywordSearch();
 
   stopSearch();
@@ -1709,7 +1685,7 @@ $("#chat").onsubmit = guard(async (e) => {
       exclude = false;
     resolvePromotionFilters();
     // A city refinement should keep its parent area, but switching provinces
-    // must not leave a contradictory area in the shared search.
+    // must not leave a contradictory area in the saved search.
     if (data.changes.city?.length && filters.area?.length && !data.changes.area) {
       const pairs = locationPairs(tab === "saved" || snapshot ? source() : null);
       const compatible = linkedOptions("city", pairs);

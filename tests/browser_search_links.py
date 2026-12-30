@@ -155,23 +155,23 @@ def run(browser):
     url = page.url
     expected = calls[-1]
     assert expected["topics"] == topics
-    assert "question" not in url and "topic=" in urlsplit(url).fragment
-    assert "q=" not in urlsplit(url).query
+    assert url == BASE
+    expect(page.locator("#copySearch")).to_have_count(0)
+    other = open_page(url, 1280)
+    expect(other.locator("output")).to_have_text("2")
+    expect(other.get_by_label("关键词")).to_have_value("")
+    other.close()
     for width in (375, 1440):
-        other = open_page(url, width)
-        assert calls[-1] == expected and len(chats) == 1
-        active(other, "本周")
-        expect(other.locator("output")).to_have_text("1")
-        expect(other.get_by_label("排序")).to_have_value("new")
-        expect(other.get_by_label("关键词")).to_have_value("AI + & #")
-        assert other.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        other.close()
+        page.set_viewport_size(dict(width=width, height=850))
+        with page.expect_response("**/api/events"):
+            page.reload()
+        expect(page.locator("output")).to_have_text("1")
+        assert page.url == BASE and calls[-1] == expected and len(chats) == 1
+        active(page, "本周")
+        expect(page.get_by_label("排序")).to_have_value("new")
+        expect(page.get_by_label("关键词")).to_have_value("AI + & #")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
-    with page.expect_response("**/api/events"):
-        page.reload()
-    expect(page.locator("output")).to_have_text("1")
-    active(page, "本周")
-    assert calls[-1] == expected
     for city, areas in [("武汉", ["湖北"]), ("南京", [])]:
         with page.expect_response("**/api/events"):
             page.locator("#chat input").fill(city)
@@ -224,7 +224,7 @@ def run(browser):
     page.get_by_role("button", name="取消主题 灵巧手").click()
     expect(page.locator("output")).to_have_text("0")
     assert calls[-1]["topics"] == ["RAG"] and calls[-1]["expandTopics"]
-    assert page.url.endswith("#subject=RAG")
+    assert page.url == BASE
     page.reload()
     expect(page.locator("#chosen .topic")).to_have_text(["RAG"])
     page.get_by_role("button", name="取消主题 RAG").click()
@@ -256,7 +256,7 @@ def run(browser):
     page.close()
     page = open_page(BASE + "?area=线上&city=线上", 375)
     expect(page.locator("output")).to_have_text("1")
-    assert "format=" in page.url and "city=" not in page.url and "area=" not in page.url
+    assert page.url == BASE
     page.close()
     rows.pop()
 
