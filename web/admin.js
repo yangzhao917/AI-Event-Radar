@@ -17,6 +17,9 @@ function reset() {
     "registrationCount",
     "cards",
     "trend",
+    "trendTime",
+    "trendPv",
+    "trendUv",
     "ranks",
     "models",
     "pricing",
@@ -283,6 +286,69 @@ function visitors(d) {
     ? Math.max(current, historical) + "–" + d.uv
     : format(d.uv);
 }
+function showTrend(points, range) {
+  const chart = $("#trend");
+  const previous = chart.dataset.period === range
+    ? chart.querySelector('[aria-pressed="true"]:not(:last-child)')?.value
+    : null;
+  chart.dataset.period = range;
+  // Today's hourly series includes empty buckets through midnight.
+  if (range === "today") {
+    const hour = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Shanghai", hour: "2-digit", hourCycle: "h23",
+    }).format(new Date());
+    points = points.slice(0, Number(hour) + 1);
+  }
+  const max = Math.max(1, ...points.map((x) => x.pv));
+  const bars = points.map((point, index) => {
+    const bar = el("button");
+    bar.type = "button";
+    bar.value = point.label;
+    bar.className = "flex flex-col items-center flex-1 min-w-13 gap-2 rounded-lg py-2 text-xs text-slate-600 tabular-nums hover:bg-base-200 aria-pressed:bg-violet-100 aria-pressed:text-violet-800 focus-visible:outline-offset-[-2px]";
+    bar.setAttribute("aria-label", point.label + "，浏览量 " + format(point.pv) +
+      "，独立访客 " + visitors(point));
+    const pair = el("span");
+    pair.className = "flex gap-1 justify-center h-24 [&_progress]:[writing-mode:vertical-lr] [&_progress]:rotate-180 [&_progress]:h-24 [&_progress]:w-2";
+    pair.setAttribute("aria-hidden", "true");
+    const uv = meter(point.uv, max);
+    uv.classList.replace("du-progress-primary", "du-progress-accent");
+    pair.append(meter(point.pv, max), uv);
+    bar.append(pair, el("span", point.label));
+    bar.onclick = () => select(index);
+    bar.onkeydown = (event) => {
+      const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: bars.length - 1 }[event.key];
+      if (next == null) return;
+      event.preventDefault();
+      if (bars[next]) {
+        bars[next].focus({ preventScroll: true });
+        select(next);
+      }
+    };
+    return bar;
+  });
+  function select(index) {
+    const point = points[index];
+    bars.forEach((button, i) => button.setAttribute("aria-pressed", i === index));
+    const label = range === "today" ? "今日 " : range === "yesterday" ? "昨日 " : "";
+    $("#trendTime").textContent = label + point.label;
+    $("#trendPv").textContent = format(point.pv);
+    $("#trendUvLabel").textContent = point.legacy_uv ? "估算访客 UV" : "独立访客 UV";
+    $("#trendUv").textContent = visitors(point);
+    const rect = bars[index].getBoundingClientRect();
+    const viewport = chart.getBoundingClientRect();
+    if (rect.left < viewport.left || rect.right > viewport.right)
+      chart.scrollLeft += rect.left - viewport.left - (viewport.width - rect.width) / 2;
+  }
+  chart.replaceChildren(...bars);
+  if (!bars.length) {
+    $("#trendTime").textContent = "暂无数据";
+    $("#trendPv").textContent = $("#trendUv").textContent = "—";
+    return;
+  }
+  const selected = points.findIndex((point) => point.label === previous);
+  select(selected < 0 ? bars.length - 1 : selected);
+}
+
 function duration(ms) {
   return ms == null ? "—" : ms + " ms";
 }
@@ -310,22 +376,7 @@ async function load() {
     ["查看活动", d.opens],
     ["报名点击", d.signups],
   ]);
-  const max = Math.max(...d.trend.map((x) => x.pv));
-  $("#trend").replaceChildren(
-    ...d.trend.map((x, i) => {
-      const bar = el("div"),
-        pair = el("div");
-      bar.className = "bar min-w-14 text-center grow space-y-2 [&_progress:last-child]:du-progress-accent";
-      pair.className = "flex gap-1 justify-center h-24 [&_progress]:[writing-mode:vertical-lr] [&_progress]:rotate-180 [&_progress]:h-24 [&_progress]:w-2";
-      bar.title = x.label + " · PV " + x.pv + " · UV " + visitors(x);
-      pair.append(meter(x.pv, max), meter(x.uv, max));
-      bar.append(
-        pair,
-        el("small", i % Math.ceil(d.trend.length / 8) === 0 ? x.label : "　"),
-      );
-      return bar;
-    }),
-  );
+  showTrend(d.trend, period);
   showBehavior(d);
   $("#ranks").replaceChildren(
     ...[
