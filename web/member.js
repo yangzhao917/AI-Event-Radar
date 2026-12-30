@@ -55,11 +55,11 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
     field("adminLink").hidden = field("adminEntry").hidden = member?.role !== "admin";
     form.hidden = !!member;
     field("memberProfile").hidden = !member;
-    field("memberTitle").textContent = member ? "我的账号" : "登录同步收藏";
+    field("memberTitle").textContent = member ? "我的账号" : "手机号登录";
     field("memberSummary").textContent = member
       ? "手机尾号 " + member.suffix + " · 已同步 " + cloud.size + " 场活动"
       : "";
-    field("retryMerge").hidden = !member || !guest().size;
+    updateMergeNotice();
     hint.hidden = true;
   }
   async function sync() {
@@ -110,20 +110,27 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
       dialog.close();
       if (fromAdmin && member.role === "admin") location.replace("/admin");
       else if (fromAdmin) notify("已同步收藏。当前账号没有管理权限。");
-      else notify("已同步 " + cloud.size + " 场收藏。");
+      else notify(cloud.size ? "已同步 " + cloud.size + " 场收藏。" : "已登录");
     } catch (error) {
       feedback.textContent =
-        "本机收藏已保留，尚未合并。请重试。" + errorMessage(error);
+        "本机收藏未合并。" + errorMessage(error);
       field("retryMerge").hidden = false;
     } finally {
       announce();
       await redraw();
     }
   }
+  function updateMergeNotice() {
+    const count = guest().size;
+    field("retryMerge").hidden = !member || !count;
+    const notice = field("mergeNotice");
+    notice.hidden = !!member || !count;
+    notice.textContent = notice.hidden ? "" : "将合并本机的 " + count + " 场收藏";
+  }
   function showDialog() {
     hint.hidden = true;
     feedback.textContent = "";
-    if (member) field("retryMerge").hidden = !guest().size;
+    updateMergeNotice();
     dialog.showModal();
     if (!member) phone.focus();
   }
@@ -215,7 +222,7 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
       dialog.close();
       announce();
       await redraw();
-      notify("已退出登录，云端收藏已从这台设备隐藏。");
+      notify("已退出登录");
     });
 
   function toggle(row, saved) {
@@ -267,6 +274,7 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
       }
       refresh();
     }
+    if (dialog.open && (event.key === key || event.key === null)) updateMergeNotice();
     if (!member && (event.key === key || event.key === null))
       run(redraw).catch(() => {});
   });
@@ -283,7 +291,7 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
     await refresh();
     if (fromAdmin) {
       if (member?.role === "admin") location.replace("/admin");
-      else if (member) notify("当前账号只能同步收藏，无法访问管理后台。");
+      else if (member) notify("当前账号没有管理权限。");
       else showDialog();
     }
   }

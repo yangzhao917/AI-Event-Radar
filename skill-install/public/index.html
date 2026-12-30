@@ -20,39 +20,30 @@
         ><img alt="" height="34" src="/radar.svg" width="34" />AI 活动雷达</a
       >
       <h1 class="font-bold text-base-content text-3xl sm:text-4xl mt-6">
-        在 AI 助手里找活动
+        安装 AI 活动雷达 Skill
       </h1>
-      <p class="text-base">
-        安装后，问一句“这周深圳有哪些 AI 活动？”，再追问“只看免费的”。助手会保留城市和时间，帮你整理活动和报名链接。
-      </p>
       <section
         class="du-card bg-base-100 border border-base-300 shadow-xs p-5 sm:p-7 gap-3"
       >
-        <h2 class="font-semibold text-xl text-base-content">
-          安装 AI 活动雷达 Skill
-        </h2>
-        <p>复制下方指令，发给支持 Skill 的 AI 助手，按提示确认安装。无需配置 API 密钥。</p>
+        <h2 class="font-semibold text-xl text-base-content">通过 AI 助手安装</h2>
+        <p>将指令发给支持 Skill 的 AI 助手，无需 API 密钥。</p>
         <div
           class="du-alert du-alert-soft bg-violet-50 text-violet-950 leading-7 select-all block"
           id="prompt"
           tabindex="0"
         >
-          请从 https://radar.yangzhao.tech/skill/SKILL.md 安装 ai-event-radar
-          到当前用户的技能目录。先检查文件是该技能的
-          Markdown，已有同名技能时先核对是否有本地修改，不要覆盖个人改动。安装后用它查询未来两周深圳的免费
-          AI 活动，附上报名入口。
+          请从 https://radar.yangzhao.tech/skill/SKILL.md 安装 ai-event-radar 到当前用户的技能目录。先核对技能名称和 Markdown 内容，保留已有的本地修改。安装后查询深圳未来两周的免费 AI 活动，附报名链接。
         </div>
         <div class="actions flex gap-3 flex-wrap">
           <button class="du-btn du-btn-primary" id="copy">复制安装指令</button>
           <a class="du-btn" hidden="" id="codex">在 Codex 中打开 ↗</a>
         </div>
-        <small id="status" role="status"
-          >请允许助手联网并安装技能。安装后如果还不能用，试试新建对话。</small
-        >
+        <small id="status" role="status" class="empty:hidden"></small>
         <details>
-          <summary class="cursor-pointer text-primary">当前版本 1.0.5 · 如何自动更新？</summary>
-          <p>每次使用时，助手会检查新版。验证通过后，只更新未修改过的独立安装文件。没有版本号的旧版需要先手动更新一次。</p>
-          <p>自动更新需要联网、运行 Python 3 和 OpenSSL，并有权写入技能目录。无法写入时，仅在本次对话使用已验证的新版。检查失败时继续使用本地版本。</p>
+          <summary class="cursor-pointer text-primary">安装帮助与自动更新 · 1.0.5</summary>
+          <p>允许助手联网并安装技能。安装后若未生效，请新建对话。</p>
+          <p>每次使用时检查新版，验证后仅更新未修改的独立安装文件。无版本号的旧版需先手动更新一次。</p>
+          <p>自动更新需要联网、Python 3、OpenSSL 和目录写入权限。无法写入时，新版仅在本次对话生效。检查失败时沿用本地版本。</p>
         </details>
       </section>
       <details
@@ -61,11 +52,10 @@
         <summary
           class="cursor-pointer font-semibold text-base-content text-base"
         >
-          用一条命令安装到 Codex
+          通过命令行安装到 Codex
         </summary>
         <p>
-          适用于已安装 Node.js 的电脑。在终端或 Agent
-          中执行，安装到当前用户目录。执行前请确认没有需要保留的同名技能。
+          需安装 Node.js。命令会写入当前用户目录，请先确认没有需要保留的同名技能。
         </p>
         <code
           class="block bg-base-200 text-base-content rounded-lg p-4 select-all"
@@ -76,7 +66,7 @@
         <small id="cli-status" role="status"></small>
       </details>
       <p>
-        本页匿名统计浏览、指令复制和下载点击。可在浏览器开启“请勿跟踪”关闭行为统计。
+        匿名统计浏览、复制和下载点击。开启“请勿跟踪”可关闭统计。
       </p>
       <footer class="flex flex-wrap gap-x-4 gap-y-2 text-primary">
         <a href="SKILL.md">查看 Skill 原文</a

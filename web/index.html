@@ -125,15 +125,13 @@
             <i data-icon="stars"></i>用
             <span class="text-primary">AI</span> 找活动
           </h1>
-          <p class="sm:text-base text-slate-600" id="intro">
-            说说你想参加什么活动，地点和时间都可以加上。想缩小范围？试试追问“只看免费的”。
-          </p>
+          <p class="text-sm text-slate-600" id="intro" hidden>仅保存在本机，清除网站数据会删除收藏。</p>
           <button
             id="savedLogin"
             class="du-btn du-btn-primary du-btn-sm self-start"
             hidden
           >
-            登录同步收藏
+            登录并同步
           </button>
           <div
             aria-live="polite"
@@ -163,8 +161,7 @@
             class="flex sm:flex-wrap gap-2 items-center text-slate-600 pt-1 max-sm:overflow-x-auto max-sm:pb-1 max-sm:[&_button]:shrink-0"
             id="suggest"
           >
-            <span class="hidden sm:block mr-2">试试这样问</span
-            ><button
+            <button
               class="du-btn du-btn-sm rounded-full bg-white/80 text-xs sm:text-sm font-medium border-violet-200"
             >
               上海本周的 AI 沙龙</button
@@ -236,7 +233,7 @@
                   aria-label="关键词"
                   class="min-w-0"
                   maxlength="500"
-                  placeholder="搜活动名称、主办方或关键词"
+                  placeholder="活动名称、主办方或关键词"
                   type="search"
               /></label>
               <select
@@ -252,7 +249,7 @@
                 class="du-btn du-btn-square max-sm:du-btn-sm max-[370px]:du-btn-xs du-btn-ghost text-slate-500"
                 hidden=""
                 id="copySearch"
-                title="复制链接，分享当前搜索条件"
+                title="复制筛选链接"
                 type="button"
               >
                 <i data-icon="link"></i
@@ -307,7 +304,7 @@
               hidden=""
               id="more"
             >
-              查看更多活动
+              加载更多
             </button>
           </section>
         </div>
@@ -315,10 +312,13 @@
       <footer
         class="text-center text-xs leading-6 text-slate-500 mt-10 [&_a]:text-primary"
       >
-        活动时间均为北京时间。活动信息来自公开页面，报名、费用和时间安排请以主办方最新通知为准。
-        <br />我们使用匿名浏览器标识统计访问来源、停留时间、滚动深度、活动展示、搜索标签、收藏和点击。开启浏览器的“请勿跟踪”即可关闭行为统计。
+        时间均为北京时间，活动信息以主办方通知为准。
+        <details>
+          <summary class="cursor-pointer text-primary">匿名统计与隐私</summary>
+          <p>我们使用匿名浏览器标识统计来源、停留时间、滚动深度、活动展示、搜索标签、收藏和点击。开启浏览器“请勿跟踪”可关闭行为统计。</p>
+        </details>
         <a hidden id="adminLink" href="/admin">管理后台</a>
-        <br /><a
+        <a
           href="https://bonjour.bio/yangzhao"
           rel="noopener noreferrer"
           target="_blank"
@@ -375,7 +375,7 @@
           required=""
           type="time"
         />
-        <p>更新计划使用北京时间，关闭页面后也会继续执行。</p>
+        <p>按北京时间执行，关闭页面后仍生效。</p>
         <button class="solid du-btn du-btn-primary w-full" id="saveTimer">
           保存设置
         </button>
@@ -392,14 +392,14 @@
       >
         <span>已收藏到本机</span>
         <button id="hintLogin" class="du-btn du-btn-sm du-btn-primary">
-          登录同步收藏
+          登录并同步
         </button>
       </div>
     </div>
     <dialog class="du-modal" id="memberDialog" aria-labelledby="memberTitle">
       <div class="du-modal-box max-w-sm space-y-5">
         <div class="flex items-center justify-between">
-          <h2 class="text-xl font-bold" id="memberTitle">登录同步收藏</h2>
+          <h2 class="text-xl font-bold" id="memberTitle">手机号登录</h2>
           <button
             id="memberClose"
             type="button"
@@ -410,9 +410,6 @@
           </button>
         </div>
         <form id="memberLogin" class="grid gap-4">
-          <p class="text-slate-600 leading-6">
-            登录后，本机收藏会合并到该手机号的收藏里。换设备登录也能查看。
-          </p>
           <label class="grid gap-2"
             >手机号
             <input
@@ -448,12 +445,12 @@
               </button>
             </div>
           </div>
+          <p id="mergeNotice" class="text-sm text-slate-600" hidden></p>
           <button class="du-btn du-btn-primary" id="memberSubmit">
             登录并同步
           </button>
           <p class="text-xs text-slate-500 leading-5">
-            首次登录会自动创建账号。手机号用于短信验证和识别账号。登录状态保留
-            30 天，在公共设备上使用后请退出。
+            首次登录自动注册，手机号用于验证和识别账号。登录有效期 30 天，公共设备用后请退出。
           </p>
         </form>
         <div id="memberProfile" class="grid gap-4" hidden>
@@ -463,7 +460,7 @@
             合并本机收藏
           </button>
           <p class="text-slate-600">
-            退出后，这台设备将不再显示云端收藏。下次登录仍可查看。
+            退出后，本机将隐藏云端收藏。
           </p>
           <button id="memberLogout" class="du-btn">退出登录</button>
         </div>

@@ -54,7 +54,7 @@ async function api(name, body) {
   );
   if (response.status === 401) {
     reset();
-    throw Error("请登录后查看统计");
+    throw Error("请使用管理员账号登录");
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok)
@@ -126,7 +126,7 @@ function meter(n, max) {
 function rank(name, items) {
   const a = el("article");
   a.append(el("h3", name));
-  if (!items.length) a.append(el("p", "这段时间暂无记录"));
+  if (!items.length) a.append(el("p", "暂无记录"));
   for (const x of items) {
     const line = el("div");
     line.className = "rank flex gap-3 justify-between [&_span]:truncate";
@@ -144,7 +144,7 @@ function table(id, head, rows) {
     row.append(...values.map((x) => el(i ? "td" : "th", x)));
     table.append(row);
   }
-  $(id).replaceChildren(rows.length ? table : el("p", "这段时间暂无记录"));
+  $(id).replaceChildren(rows.length ? table : el("p", "暂无记录"));
 }
 function rate(n, total) {
   return total ? ((100 * n) / total).toFixed(1) + "%" : "—";
@@ -332,7 +332,7 @@ async function load() {
     d.ai_errors +
     " 次 · 未返回用量 " +
     d.unpriced +
-    " 次。按峰谷公开价估算，未返回用量的调用不计入，实际费用以账单为准。";
+    " 次。按峰谷价估算，仅含已返回用量的调用，以账单为准。";
   cards("#performance", [
     ["总请求", d.requests],
     [

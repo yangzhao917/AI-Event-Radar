@@ -19,7 +19,7 @@ function enableCopy(button, source, result, message) {
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      status.textContent = "自动复制失败。已选中指令，请手动复制。";
+      status.textContent = "已选中，请手动复制。";
     }
   };
 }
@@ -27,13 +27,13 @@ enableCopy(
   "#copy",
   promptBox,
   "#status",
-  "安装指令已复制。粘贴到 AI 助手的对话框，发送后按提示确认安装。",
+  "已复制，请发给 AI 助手。",
 );
 enableCopy(
   "#copy-cli",
   document.querySelector("code"),
   "#cli-status",
-  "已复制。请在终端或 Agent 中执行。",
+  "已复制，请在终端执行。",
 );
 
 for (const [element, kind] of [

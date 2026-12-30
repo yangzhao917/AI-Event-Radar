@@ -34,8 +34,8 @@
       >
         <img alt="" src="/radar.svg" width="52" />
         <h1 class="font-bold text-2xl">管理后台</h1>
-        <p class="text-slate-500 leading-6">仅管理员可查看注册记录和访问统计。普通账号可在首页同步收藏。</p>
-        <a class="du-btn du-btn-primary" href="/#admin-login">使用管理员账号登录</a>
+        <p class="text-slate-500 leading-6">仅限管理员访问</p>
+        <a class="du-btn du-btn-primary" href="/#admin-login">登录</a>
       </section>
       <section
         class="space-y-4 [&_article]:du-card [&_article]:bg-base-100 [&_article]:border [&_article]:border-base-300 [&_article]:p-5 [&_article]:min-w-0 [&_article]:gap-2 [&_article]:overflow-x-auto [&_article>div]:shrink-0 [&_h3]:font-semibold [&_h3]:text-base [&_strong]:text-xl [&_small]:text-slate-500 [&_a]:text-primary [&_summary]:cursor-pointer [&_summary]:text-primary"
@@ -58,7 +58,7 @@
           <h3>用户注册</h3>
           <p id="registrationCount"></p>
           <details>
-            <summary>查看注册记录</summary>
+            <summary>注册记录</summary>
             <div id="registrationList" class="overflow-x-auto"></div>
             <div class="flex gap-2 items-center">
               <button class="du-btn du-btn-sm" id="prevUsers">上一页</button>
@@ -107,12 +107,12 @@
               <summary>报名前的行为与完整路径</summary>
               <div id="beforeSignup"></div>
               <p class="text-slate-500 leading-6">
-                按所选时段首次报名点击划分。查看和收藏只匹配同一场活动，各行可能重叠。
+                按时段内首次报名点击划分。查看、收藏限同一活动，分组可重叠。
               </p>
               <h4>包含搜索、查看和收藏的完整路径</h4>
               <div id="orderedSteps"></div>
               <p class="text-slate-500 leading-6">
-                仅统计按顺序走完各步的人，供分析长路径使用。直接报名同样计入上方转化率。
+                仅统计依次完成各步的访客。直接报名计入上方转化率。
               </p>
             </details>
           </article>
@@ -127,7 +127,7 @@
             <h3>常见访问路径 · 次</h3>
             <div id="paths"></div>
             <p class="text-slate-500 leading-6">
-              连续相同动作合并，展示前六步。操作间隔超过 30 分钟开始新会话。
+              合并连续相同动作，展示前六步。间隔超过 30 分钟另计会话。
             </p>
           </article>
           <article>
@@ -140,8 +140,7 @@
           <h3>活动表现 · 前 15 场</h3>
           <div id="activities"></div>
           <p class="text-slate-500 leading-6">
-            同页同场只计一次曝光。卡片至少一半可见并持续 1
-            秒，或发生主动操作时计入。点击率按曝光中打开原文或报名入口的比例计算。
+            卡片至少一半可见满 1 秒或有主动操作计曝光，同页同场计一次。点击率按打开原文或报名入口的曝光占比计算。
           </p>
         </article>
         <h2 class="text-xl font-bold pt-2">内容与受众</h2>
@@ -170,13 +169,14 @@
             <div id="recent"></div>
           </article>
         </div>
-        <footer class="text-slate-500 leading-6">
+        <details class="text-slate-500 leading-6">
+          <summary>统计口径与数据保留</summary>
           行为分析从新埋点启用时开始，旧记录无法补齐行为路径。PV
           按活动首页加载计数，新版 UV
           按所选时段内的匿名浏览器标识去重。地域为离线 IP
           库估算，报名点击仅代表打开入口。请求日志保留 30
           天，匿名行为及模型用量保留 90 天，每日汇总长期保留。
-        </footer>
+        </details>
       </section>
     </main>
   </body>

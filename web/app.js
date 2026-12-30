@@ -136,11 +136,11 @@ async function api(path, body, signal, extraHeaders = {}) {
   }
   const value = res.ok ? await res.json() : await res.json().catch(() => ({}));
   if (res.status === 413 && path === "member/favorites") throw Error("本机收藏过多，请减少收藏后再同步。");
-  if (res.status === 413) throw Error("这段话有点长，试试只保留地点、时间和活动主题。");
+  if (res.status === 413) throw Error("内容过长，请缩短后重试。");
   if (path === "refresh" && res.status === 409)
     throw Error("活动正在更新，完成后会自动刷新页面。");
   if (path === "chat" && res.status === 503)
-    throw Error("AI 暂时无法完成搜索，请稍后再试，或用关键词和筛选条件找活动。");
+    throw Error("AI 搜索暂不可用，请用关键词或筛选。");
   if (!res.ok)
     throw Error(
       value.error ||
@@ -547,14 +547,7 @@ function filterPanel(facets) {
   };
   label.append(check, " 隐藏疑似商业推广的活动");
   label.hidden = !exclude && facets.promotionFilter?.length !== 2;
-  panel.append(
-    label,
-    node(
-      "p",
-      "想看整个省的活动？直接问 AI，比如“湖北有哪些活动？” 同一组选多项，符合其中一项就会显示。选择日期后，只显示已公布开场日期的活动。",
-      "note",
-    ),
-  );
+  panel.append(label);
   panel.scrollTop = scroll;
   // A selection refreshes all facets. Keep the open list usable for multi-select.
   const menu = activeMenu && document.getElementById(activeMenu.id);
@@ -916,7 +909,7 @@ function eventCard(item, saved) {
   );
   const details = node("details");
   details.append(
-    node("summary", "查看活动介绍和标签说明"),
+    node("summary", "活动详情"),
     node("p", item.text),
   );
   for (const text of item.variants || []) details.append(node("p", text));
@@ -943,7 +936,7 @@ function eventCard(item, saved) {
   const evidence = Object.entries(item.evidence)
     .map(([k, v]) => k + "（" + v + "）")
     .join("、");
-  details.append(node("p", evidence || "报名要求请查看主办方的活动页面。"));
+  details.append(node("p", evidence || "报名要求见原文。"));
   event.append(line, meta, tags);
   if (refs.length > 1) event.append(sources);
   event.append(details);
@@ -1023,6 +1016,8 @@ async function render(initial = false, mode = null) {
   }
   filterPanel(facets);
   const saved = favorites();
+  const intro = $("#intro");
+  intro.hidden = tab !== "saved" || bookmarks.loggedIn() || !saved.size;
   $("output").textContent = total;
   metrics?.clear();
   $("#rows").replaceChildren(
@@ -1034,17 +1029,17 @@ async function render(initial = false, mode = null) {
           .map(({ label, count }) => `去掉「${displayLabels[label] || label}」可看 ${count} 场`)
           .join("，或") + "。"
       : conditionList().length || keyword.value.trim()
-        ? "试试放宽日期或减少筛选条件，也可以点「重置」重新查找。"
-        : "稍后再来看看吧。";
-    $("#rows").append(
-      node(
-        "p",
-        tab === "saved" && !saved.size
-          ? "还没有收藏。去「发现活动」点一下活动右侧的书签，就能在这里找到它。"
-          : "暂时没找到符合条件的活动。" + hint,
-        "empty",
-      ),
-    );
+        ? "试试减少筛选条件。"
+        : "";
+    const empty = node("div", "", "empty");
+    if (tab === "saved" && !saved.size) {
+      const discover = node("button", "去发现活动", "du-btn-primary");
+      discover.onclick = guard(() => navigate("discover"));
+      empty.append(node("span", "还没有收藏"), discover);
+    } else {
+      empty.textContent = "没有符合条件的活动。" + hint;
+    }
+    $("#rows").append(empty);
   }
   $("#more").hidden = total <= pageSize;
   const chosen = $("#chosen");
@@ -1101,7 +1096,7 @@ function showHealth() {
     node("h2", "活动来源"),
     node(
       "p",
-      "点击来源名称，查看这个平台的活动。每个页面的成功率按最近 50 次更新计算。",
+      "成功率按最近 50 次更新计算。",
       "note",
     ),
   );
@@ -1127,7 +1122,7 @@ function showHealth() {
       panel.append(
         node(
           "p",
-          "这里展示从其他平台找到的活动行报名入口，未覆盖活动行的全部活动。",
+          "仅含其他平台收录的活动行报名链接。",
           "note",
         ),
       );
@@ -1138,7 +1133,7 @@ function showHealth() {
       panel.append(
         node(
           "p",
-          "活动来自 Luma 的公开日历和报名页，数量包含已结束的活动。",
+          "公开日历和报名页，含已结束活动。",
           "note",
         ),
       );
@@ -1213,13 +1208,7 @@ function showHealth() {
 
 function showHistory() {
   const history = $("#history");
-  history.replaceChildren(
-    node("h2", "更新记录"),
-    node(
-      "p",
-      "展开一次更新，查看各平台收录的活动。「新增」表示首次发现的链接，「有变化」表示活动介绍有更新。",
-    ),
-  );
+  history.replaceChildren(node("h2", "更新记录"));
   function appendRuns(runs) {
     for (const run of runs) {
       const entry = node("details");
@@ -1265,7 +1254,7 @@ function showHistory() {
           entry.append(page);
         }
         if (run.count) {
-          const view = node("button", "查看本次收录的活动");
+          const view = node("button", "查看本次收录");
           view.onclick = guard(() => navigate("discover", run.id));
           entry.append(view);
         }
@@ -1295,7 +1284,7 @@ function showHistory() {
     history.append(older);
   }
   if (!state.history.length)
-    history.append(node("p", "还没有更新记录。点「立即刷新」获取活动信息。"));
+    history.append(node("p", "暂无更新记录"));
   else history.querySelector("details").open = true;
 }
 function busy(active) {
@@ -1321,7 +1310,7 @@ function loading() {
   highlight();
   $("#browse").hidden = $("#history").hidden = $("#health").hidden = true;
   $("#loading").textContent = snapshot
-    ? "正在加载这次收录的活动…"
+    ? "正在加载活动…"
     : "正在加载" + $("nav .active").textContent.trim() + "…";
   $("#loading").hidden = false;
 }
@@ -1378,20 +1367,12 @@ async function load() {
     ? "更新于 " + fmt(run.checked).slice(5)
     : "暂无更新";
   $("#savedLogin").hidden = tab !== "saved" || bookmarks.loggedIn() || $("#memberButton").hidden;
-  $("#intro").textContent =
-    tab === "saved"
-      ? bookmarks.loggedIn()
-        ? "收藏已同步到你的账号。用同一手机号登录，换设备也能查看。"
-        : "收藏只保存在这个浏览器里。清除网站数据后，本机收藏也会被删除。"
-      : snapshot
-        ? "正在查看过去收录的活动。想了解最新安排，请查看主办方的活动页面。"
-        : "说说你想参加什么活动，地点和时间都可以加上。想缩小范围？试试追问“只看免费的”。";
   $("#snapshot").hidden = !snapshot;
   if (snapshot) {
     const back = node("button", "查看最新活动");
     back.onclick = guard(() => navigate("discover"));
     $("#snapshot").replaceChildren(
-      fmt(run.checked) + " 收录的活动，同一场活动可能出现多次。",
+      fmt(run.checked) + " 收录 · 可能有重复",
       back,
     );
   }
@@ -1418,7 +1399,7 @@ async function load() {
     );
   }
   if (!snapshot && state.history.length && state.active !== state.history[0].id)
-    notify("这次更新没有获取到活动，暂时显示上次的结果。");
+    notify("未获取到活动，已显示上次结果。");
 }
 async function navigate(target, id = null) {
   if (state && target === tab && id === snapshot) return;
@@ -1452,7 +1433,7 @@ async function refreshSource(site) {
   busy(true);
   try {
     await api("refresh", site ? { site } : {});
-    notify("正在更新活动，完成后页面会自动刷新。");
+    notify("正在更新活动…");
     if (state) state.busy = true;
     clearTimeout(pollTimer);
     pollTimer = setTimeout(poll, 1200);
@@ -1510,7 +1491,7 @@ $("#timer").onclick = guard(async () => {
   $("#saveTimer").hidden = !admin;
   $("#timerInfo").textContent =
     (state.timer.enabled ? frequency : "自动更新已关闭") +
-    (admin ? "" : "。只有管理员可以修改更新计划。");
+    (admin ? "" : " · 仅管理员可修改");
   $("dialog").showModal();
 });
 $("#close").onclick = () => $("dialog").close();
@@ -1595,7 +1576,7 @@ $("#chat").onsubmit = guard(async (e) => {
   const active = conditionList(true, (key) => state.labels[key]);
   if (keyword.value.trim()) active.push("搜索框关键词 · " + keyword.value.trim());
   const context = active.join("，");
-  const answer = node("p", "正在帮你找活动…");
+  const answer = node("p", "搜索中…");
   thread.hidden = false;
   const preview = question.length > 600 ? question.slice(0, 600) + "…" : question;
   thread.append(node("p", preview), answer);
@@ -1633,16 +1614,14 @@ $("#chat").onsubmit = guard(async (e) => {
     const count = await updateFilters(false, "ai");
     if (version !== chatVersion) return;
     if (count == null) {
-      answer.textContent = "这次搜索没有完成，请再试一次。";
+      answer.textContent = "搜索失败，请重试。";
       return;
     }
-    const applied = conditionList();
-    if (keyword.value.trim()) applied.push("关键词 · " + keyword.value.trim());
     const fallback = data.engine === "本地规则" && data.reply?.includes("已用本地规则")
-      ? "AI 暂时不可用，已用基础搜索，请核对筛选条件。" : "";
+      ? "已切换至基础搜索。" : "";
     const result = count
-      ? "找到 " + count + " 场活动。" + (applied.length ? "已按“" + applied.join("、") + "”筛选。" : "")
-      : $("#rows .empty").textContent;
+      ? "找到 " + count + " 场活动。"
+      : "未找到匹配活动。";
     answer.textContent = fallback + result;
   } catch (error) {
     if (version === chatVersion && !input.value) input.value = question;
