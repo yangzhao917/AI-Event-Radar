@@ -94,14 +94,13 @@ def run(browser, width, base=BASE, report=fixture):
     page.route("**/*", handle)
     page.set_default_timeout(6000)
     page.add_init_script("""
-        window.effects = { slide: false, enter: false };
         document.addEventListener("transitionrun", e => {
             if (e.target.id === "reportTabs" && e.propertyName === "transform")
-                effects.slide = true;
+                document.documentElement.dataset.slide = "started";
         });
         document.addEventListener("animationstart", e => {
             if (e.target.id === "panel-activity" && e.animationName === "report-enter")
-                effects.enter = true;
+                document.documentElement.dataset.enter = "started";
         });
     """)
     page.goto(base + "/admin")
@@ -133,10 +132,12 @@ def run(browser, width, base=BASE, report=fixture):
         expect(page.locator("#activities tbody tr:visible")).to_have_count(10)
         page.click("#activities button")
         expect(page.locator("#activities tbody tr:visible")).to_have_count(5)
-    if motion:
-        page.wait_for_function("effects.slide && effects.enter")
-    else:
-        assert not page.evaluate("effects.slide || effects.enter")
+    for effect in ("data-slide", "data-enter"):
+        root = expect(page.locator("html"))
+        if motion:
+            root.to_have_attribute(effect, "started")
+        else:
+            root.not_to_have_attribute(effect, "started")
     if width < 768 and page.evaluate("document.documentElement.scrollHeight > innerHeight + 400"):
         page.evaluate("scrollTo(0,document.body.scrollHeight)")
         page.wait_for_timeout(150)
