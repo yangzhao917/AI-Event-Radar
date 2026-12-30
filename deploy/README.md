@@ -91,7 +91,7 @@ Luma 使用 scripts/registrations.py 中配置的 4 个公开主办方日历。�
 - 管理员登录后可直接访问 /admin。服务端按账号角色和授权摘要校验管理权限。首次成功登录记录注册时间和手机尾号，预配置但未登录的管理员不计入注册。今日新增按北京时间统计。
 - 独立短信进程使用与 Botlas 相同的阿里云号码认证配置。Node 24 环境下将 sms.cjs 装到 /opt/radar-sms，安装 @alicloud/dypnsapi20170525@2.0.0 及 @alicloud/openapi-core@1.0.8。将 radar-sms.socket、radar-sms@.service 安装到 /etc/systemd/system，启用 socket。/etc/radar-sms.env 归 root、0600，仅配置 ALIYUN_ACCESS_KEY_ID、ALIYUN_ACCESS_KEY_SECRET、ALIYUN_PNVS_SIGN_NAME、ALIYUN_PNVS_TEMPLATE_CODE 和唯一 RADAR_ADMIN_PHONE。应用没有读取该文件的权限。两个站点共用通道，避免同一手机号同时索取多个验证码。
 - 将 radar-logrotate 安装到 /etc/logrotate.d/ai-event-radar，创建 /var/log/ai-event-radar（root:event-radar，0750）及 access.log（www-data:event-radar，0640）。Nginx 只写时间、白名单路径、状态和耗时。单 worker 每 5 秒将日志增量导入现有 PostgreSQL，日志与文件偏移同事务。当前和上一份文件保留在本机。旧的共用访问日志沿原策略轮转。2026-12-28 16:35:40 至 2026-12-29 02:27:46 的雷达访问已由 scripts/import_access.py 一次性回填，radar_imports 防止重复导入。此期间其他虚拟主机独立记录，旧格式没有域名，不可套用到更早的混合日志。旧访客按公网 IP 和完整浏览器标识临时分组，只保存随机编号，排除已知自动化程序，要求每次首页成功请求在 90 秒内匹配一次独立的活动数据成功请求。跨新旧时段的 UV 显示两段中较大值至两段之和，实际人数可能受网络变化和设备共享影响。旧记录无耗时，仅有实测耗时的请求参与延迟统计。
-- 北京时间每日汇总 radar_daily，访问明细保留 30 个自然日，匿名行为与模型用量保留 90 个自然日。UV 按 90 天轮换的浏览器随机标识散列去重。仅首页加载计 PV。关闭追踪、拦截脚本和清除站点数据会影响统计。地域用服务器离线库估算。搜索仅存词表命中标签和筛选条件。报名点击不代表报名成功。
+- 按北京时间生成每日汇总，长期保存在 radar_daily。访问明细保留 30 个自然日，匿名行为与模型用量保留 90 个自然日。UV 按 90 天轮换的浏览器随机标识散列去重。仅首页加载计 PV。关闭追踪、拦截脚本和清除站点数据会影响统计。地域用服务器离线库估算。搜索仅存词表命中标签和筛选条件。报名点击不代表报名成功。
 - 费用依据 https://api.atomclub.cn/api/pricing 的 deepseek-v4.1-flash-1017 公开价快照，按调用开始时的北京时间 08–22 点双倍、其他时间每百万 Token 输入 1 元、输出 4 元、命中缓存 0.02 元。调整单价需同步修改 scripts/analytics.py 中 charge 及测试。无用量的调用不估价。
 
 ## 行为统计维护

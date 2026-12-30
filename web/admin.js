@@ -7,7 +7,37 @@ const el = (tag, text) => {
 const format = (n) => Number(n).toLocaleString("zh-CN");
 let period = "today",
   sequence = 0;
+const help = $("#metricHelp");
+function closeHelp() {
+  help.close();
+  $("#helpText").textContent = "";
+  $("#helpTitle").textContent = "";
+}
+function addHelp(heading, explanation) {
+  const title = heading.textContent;
+  const button = el("button", "ⓘ");
+  button.type = "button";
+  button.className = "du-btn du-btn-ghost du-btn-circle du-btn-sm text-base text-slate-500";
+  button.setAttribute("aria-label", title + "说明");
+  button.setAttribute("aria-haspopup", "dialog");
+  button.onclick = () => {
+    $("#helpTitle").textContent = title;
+    $("#helpText").textContent = explanation;
+    help.showModal();
+  };
+  heading.classList.add("flex", "items-center", "justify-between", "gap-1");
+  heading.append(button);
+}
+const exposure = "卡片至少一半可见满 1 秒，或有主动操作，即计曝光。同页同场只计一次。";
+const clickRate = "打开原文或报名入口的曝光次数 ÷ 总曝光次数。重复点击只计一次。";
+addHelp($("#retention").previousElementSibling, "留存率 = 首访后第 N 天回访人数 ÷ 首访人数。按回访日筛选，只统计已结束的自然日。");
+addHelp($("#activities").previousElementSibling, exposure + "点击率为" + clickRate);
+addHelp($("#paths").previousElementSibling, "每次会话展示前六步，连续相同操作合并。间隔超过 30 分钟另计一次会话。");
+addHelp($("#funnel").previousElementSibling, "报名点击只代表打开入口。按首次点击前的行为分组，可重叠。完整路径按顺序统计，查看、收藏和报名须为同一场活动。");
+addHelp($("#skill").previousElementSibling, "文件请求含直接访问和自动工具，只统计成功响应，无法确认安装结果。");
+
 function reset() {
+  closeHelp();
   sequence++;
   $("#dashboard").hidden = $("#userPanel").hidden = true;
   $("#adminNav").hidden = $("#logout").hidden = true;
@@ -22,22 +52,17 @@ function reset() {
     "trendUv",
     "ranks",
     "models",
-    "pricing",
     "performance",
     "recent",
     "routes",
     "stamp",
-    "coverage",
     "engagement",
-    "depthNote",
     "funnel",
     "beforeSignup",
-    "signupSummary",
     "orderedSteps",
     "retention",
     "paths",
     "skill",
-    "files",
     "activities",
   ])
     $("#" + id).replaceChildren();
@@ -113,10 +138,13 @@ $("#logout").onclick = run(async () => {
 });
 function cards(id, data) {
   $(id).replaceChildren(
-    ...data.map(([label, value]) => {
+    ...data.map(([label, value, explanation]) => {
       const a = el("article");
+      const heading = el("small", label);
+      heading.className = "flex items-center min-h-8";
+      if (explanation) addHelp(heading, explanation);
       a.append(
-        el("small", label),
+        heading,
         el("strong", typeof value === "number" ? format(value) : value),
       );
       return a;
@@ -182,28 +210,15 @@ function showBehavior(d) {
   const b = d.behavior,
     e = b.engagement;
   cards("#engagement", [
-    ["活动曝光", d.impressions],
-    ["活动点击率", rate(b.clicks, d.impressions)],
+    ["活动曝光", d.impressions, exposure],
+    ["活动点击率", rate(b.clicks, d.impressions), clickRate],
     ["收藏 / 取消", format(d.saves) + " / " + format(d.unsaves)],
     ["无结果搜索", d.empty_searches + " / " + d.measured_searches],
-    ["平均活跃停留", e.measured ? e.avg_seconds + " 秒" : "—"],
-    ["平均滚动深度", e.measured ? e.avg_depth + "%" : "—"],
+    ["平均活跃停留", e.measured ? e.avg_seconds + " 秒" : "—", "仅统计页面在前台的活跃时间。连续 60 秒无操作后暂停计时。"],
+    ["平均滚动深度", e.measured ? e.avg_depth + "%" : "—",
+      `每次浏览取最大滚动比例。共 ${format(e.measured)} 次浏览回传进度，${format(e.half)} 次达到 50%，${format(e.bottom)} 次达到 90%。`],
   ]);
-  $("#depthNote").textContent =
-    "已回传进度的 " +
-    e.measured +
-    " 次首页浏览中，" +
-    e.half +
-    " 次滚动过半，" +
-    e.bottom +
-    " 次到达 90%。仅统计前台活跃时间，连续 60 秒无操作后暂停。";
   const f = b.funnel;
-  $("#signupSummary").textContent =
-    "首次点击报名前，" +
-    f.without_save +
-    " 人未收藏该活动，其中 " +
-    f.direct +
-    " 人没有搜索或查看原文，直接点击报名。";
   table(
     "#beforeSignup",
     ["报名前的行为", "访客数"],
@@ -212,6 +227,7 @@ function showBehavior(d) {
       ["查看过该场原文", f.after_open],
       ["收藏过该场", f.after_save],
       ["未收藏该场", f.without_save],
+      ["未搜索、查看或收藏", f.direct],
     ],
   );
   function stages(selector, steps) {
@@ -258,14 +274,12 @@ function showBehavior(d) {
   table(
     "#skill",
     ["行为", "次数", "访客数"],
-    b.skill.map((x) => [x.label, x.n, x.uv]),
+    [
+      ...b.skill.map((x) => [x.label, x.n, x.uv]),
+      ["ZIP 请求", b.downloads.zip, "—"],
+      ["SKILL.md 请求", b.downloads.manifest, "—"],
+    ],
   );
-  $("#files").textContent =
-    "服务器成功响应 ZIP " +
-    b.downloads.zip +
-    " 次，SKILL.md " +
-    b.downloads.manifest +
-    " 次，包含直接请求和自动工具。无法确认本地安装是否完成。";
   table(
     "#activities",
     ["活动", "曝光", "去重点击", "点击率", "收藏", "报名点击"],
@@ -360,18 +374,12 @@ async function load() {
   document
     .querySelectorAll(".periods button")
     .forEach((btn) => btn.setAttribute("aria-pressed", btn.value === period));
-  $("#coverage").textContent = d.legacy_pv
-    ? "含旧日志估算的 " +
-      d.legacy_pv +
-      " 次浏览、" +
-      d.legacy_uv +
-      " 个访客标识。旧日志按 IP 和浏览器信息去重，并要求首页打开后 90 秒内成功加载活动数据。2026 年 12 月 29 日 02:27 切换后，本时段另有 " +
-      (d.uv - d.legacy_uv) +
-      " 个匿名浏览器。两段无法精确去重，区间按完全重叠至完全不重叠计算。搜索、点击、模型用量及耗时仅统计切换后数据。"
-    : "";
+  const historical = d.legacy_pv
+    ? `含旧日志估算的 ${format(d.legacy_pv)} 次浏览和 ${format(d.legacy_uv)} 名访客。新旧访客无法跨期去重，区间表示完全重叠到完全不重叠的估算范围。旧日志不含行为路径。`
+    : null;
   cards("#cards", [
     ["浏览量 PV", d.pv],
-    [d.legacy_pv ? "估算访客 UV" : "独立访客 UV", visitors(d)],
+    [historical ? "估算访客 UV" : "独立访客 UV", visitors(d), historical],
     ["搜索与筛选", d.searches],
     ["查看活动", d.opens],
     ["报名点击", d.signups],
@@ -398,16 +406,12 @@ async function load() {
     ["去重复核", d.calls - d.chats],
     ["输入 Token", d.prompt],
     ["输出 Token", d.completion],
-    ["预估费用", "¥" + d.cost.toFixed(5)],
+    ["缓存命中 Token", d.cached],
+    ["调用失败", d.ai_errors],
+    ["未返回用量", d.unpriced],
+    ["预估费用", "¥" + d.cost.toFixed(5),
+      "按 DeepSeek 1017 的峰谷价估算，仅包含已返回用量的调用。实际费用以账单为准。"],
   ]);
-  $("#pricing").textContent =
-    "DeepSeek 1017 · 命中缓存 " +
-    format(d.cached) +
-    " Token · 失败 " +
-    d.ai_errors +
-    " 次 · 未返回用量 " +
-    d.unpriced +
-    " 次。按峰谷价估算，仅含已返回用量的调用，以账单为准。";
   cards("#performance", [
     ["总请求", d.requests],
     [
@@ -439,6 +443,7 @@ document.querySelectorAll(".periods button").forEach(
 );
 const links = document.querySelectorAll("#adminNav a");
 function showSection() {
+  closeHelp();
   const users = location.hash === "#users";
   $("#dashboard").hidden = users;
   $("#userPanel").hidden = !users;

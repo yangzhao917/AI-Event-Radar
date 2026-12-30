@@ -87,7 +87,6 @@
           class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-5 wrap-anywhere"
           id="cards"
         ></div>
-        <p class="text-slate-500 leading-6" id="coverage"></p>
         <article id="traffic">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-xl font-bold">访问趋势</h2>
@@ -110,51 +109,33 @@
           class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
           id="engagement"
         ></div>
-        <p class="text-slate-500 leading-6" id="depthNote"></p>
         <div class="grid tables gap-4 lg:grid-cols-2">
           <article>
             <h3>访问 → 报名点击 · 独立访客</h3>
             <div id="funnel"></div>
-            <p class="text-slate-500 leading-6" id="signupSummary"></p>
             <details class="breakdown">
-              <summary>报名前的行为与完整路径</summary>
+              <summary>报名路径</summary>
               <div id="beforeSignup"></div>
-              <p class="text-slate-500 leading-6">
-                按时段内首次报名点击划分。查看、收藏限同一活动，分组可重叠。
-              </p>
-              <h4>包含搜索、查看和收藏的完整路径</h4>
+              <h4>完整路径</h4>
               <div id="orderedSteps"></div>
-              <p class="text-slate-500 leading-6">
-                仅统计依次完成各步的访客。直接报名计入上方转化率。
-              </p>
             </details>
           </article>
           <article>
             <h3>访客留存</h3>
             <div id="retention"></div>
-            <p class="text-slate-500 leading-6">
-              按回访日筛选，仅计算已结束的自然日。分母为对应天数前首次访问活动列表的访客。暂无完整观察日时显示“待观察”。
-            </p>
           </article>
           <article>
-            <h3>常见访问路径 · 次</h3>
+            <h3>常见访问路径</h3>
             <div id="paths"></div>
-            <p class="text-slate-500 leading-6">
-              合并连续相同动作，展示前六步。间隔超过 30 分钟另计会话。
-            </p>
           </article>
           <article>
             <h3>Skill 安装与下载</h3>
             <div id="skill"></div>
-            <p class="text-slate-500 leading-6" id="files"></p>
           </article>
         </div>
         <article>
           <h3>活动表现 · 前 15 场</h3>
           <div id="activities"></div>
-          <p class="text-slate-500 leading-6">
-            卡片至少一半可见满 1 秒或有主动操作计曝光，同页同场计一次。点击率按打开原文或报名入口的曝光占比计算。
-          </p>
         </article>
         <h2 class="text-xl font-bold pt-2">内容与受众</h2>
         <div
@@ -166,7 +147,6 @@
           class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
           id="models"
         ></div>
-        <p class="text-slate-500 leading-6" id="pricing"></p>
         <h2 class="text-xl font-bold pt-2">服务运行</h2>
         <div
           class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
@@ -182,15 +162,19 @@
             <div id="recent"></div>
           </article>
         </div>
-        <details class="text-slate-500 leading-6">
-          <summary>统计口径与数据保留</summary>
-          行为分析从新埋点启用时开始，旧记录无法补齐行为路径。PV
-          按活动首页加载计数，新版 UV
-          按所选时段内的匿名浏览器标识去重。地域为离线 IP
-          库估算，报名点击仅代表打开入口。请求日志保留 30
-          天，匿名行为及模型用量保留 90 天，每日汇总长期保留。
-        </details>
       </section>
     </main>
+    <dialog id="metricHelp" class="du-modal" aria-labelledby="helpTitle" aria-describedby="helpText">
+      <div class="du-modal-box max-w-sm p-5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-semibold text-lg" id="helpTitle"></h2>
+          <form method="dialog">
+            <button class="du-btn du-btn-circle du-btn-ghost du-btn-sm" aria-label="关闭说明">×</button>
+          </form>
+        </div>
+        <p id="helpText" class="mt-2 leading-6 text-slate-600"></p>
+      </div>
+      <form method="dialog" class="du-modal-backdrop"><button tabindex="-1">关闭</button></form>
+    </dialog>
   </body>
 </html>
