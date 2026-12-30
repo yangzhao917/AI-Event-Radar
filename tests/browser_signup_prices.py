@@ -7,7 +7,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 signup = runpy.run_path(
-    str(Path(__file__).resolve().parents[1] / "skill-install/signup.py")
+    str(Path(__file__).with_name("signup_standalone.py"))
 )
 URL = "https://www.huodongxing.com/event/123?source=demo"
 FOOTER = '<div class="hdx-forms-footer"><button type=button>返回</button><button type=button>下一步</button></div>'

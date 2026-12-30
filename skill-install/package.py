@@ -2,11 +2,12 @@
 
 import base64
 import json
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from bundle import bundle
 from update import NAME, canonical, digest, verify, version
 
 ROOT = Path(__file__).resolve().parent
@@ -25,14 +26,18 @@ def build():
     text = skill.read_text(encoding="utf-8")
     prefix, tail = text.split("# radar-signup-start\n")
     _, suffix = tail.split("# radar-signup-end")
-    helper = (ROOT / "signup.py").read_text(encoding="utf-8")
+    helper = bundle()
     text = prefix + "# radar-signup-start\n" + helper + "# radar-signup-end" + suffix
+    start, end = "# radar-records-start\n", "# radar-records-end"
+    before, block = text.split(start)
+    _, after = block.split(end)
+    text = before + start + bundle(("records", "personalization")) + end + after
     start, end = "# radar-update-start\n", "# radar-update-end"
     before, block = text.split(start)
     _, after = block.split(end)
     checker = (ROOT / "update.py").read_text(encoding="utf-8")
     data = (before + start + checker + end + after).encode()
-    release = re.search(r'^  version: "([^"]+)"$', before, re.M)[1]
+    release = re.search(r'^  version: "([^"]+)"$', before, re.MULTILINE)[1]
     number = version(release)
     previous = dict(LEGACY)
     checksum = digest(data)
@@ -50,7 +55,12 @@ def build():
         else:
             previous[current["sha256"]] = current["version"]
     if signed is None:
-        info = dict(name=NAME, version=release, sha256=checksum, previous=previous)
+        info = {
+            "name": NAME,
+            "version": release,
+            "sha256": checksum,
+            "previous": previous,
+        }
         signature = subprocess.run(
             ["openssl", "dgst", "-sha256", "-sign", str(KEY)],
             input=canonical(info),

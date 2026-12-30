@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
-    "signup", Path(__file__).resolve().parents[1] / "skill-install/signup.py"
+    "signup", Path(__file__).with_name("signup_standalone.py")
 )
 app = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app)

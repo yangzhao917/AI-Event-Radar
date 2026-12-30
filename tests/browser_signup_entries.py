@@ -8,7 +8,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 signup = runpy.run_path(
-    str(Path(__file__).resolve().parents[1] / "skill-install/signup.py")
+    str(Path(__file__).with_name("signup_standalone.py"))
 )
 LUMA = "https://luma.com/demo"
 HDX = "https://www.huodongxing.com/event/123"

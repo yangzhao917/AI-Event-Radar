@@ -113,6 +113,14 @@ python3 "$R/scripts/search.py" current.json --business 企业落地 --kind 工�
 - 报名理由和参会目的只用于本场，不保存到系统凭据库。聊天记录可能保留回答，敏感信息请在本机面板填写。不要发送密码、验证码或证件。
 - 可通过 `keyring` 将常用资料保存到系统凭据库，之后复用。资料检查只在控制台显示字段名，不输出值。凭据库不可用时仅本次填写。
 
+### 跨平台报名记录
+
+默认按本机记录排除已报名、待审核、候补及结果待核实的场次。用 `registration="mine"` 查看所查范围内有本机提交记录的活动及 `registrationStatus`，用 `registration="all"` 包含已报名，恢复排除用 `registration="available"`。按 `total` 报个人筛选后数量，`publicTotal`（如有）、联动选项和分享链接为公开口径。记录只在本机使用，未匹配不表示从未报名。
+
+同一场从聚合页跳到正式报名页时，register 必须同时传正式网址 `--url` 和已核实的原始活动页 `--source-url`（可重复），两者相同则省略后者。不使用列表页、私人链接或未经核实的同名活动。历史补关联用 `link --url "$url" --source-url "$source" --date "$date"`，只操作本机已有记录，不联网、不提交。旧记录无法反推未知入口，不靠标题猜测。
+
+本机索引 `~/.local/state/ai-event-radar/aliases.json` 仅保存按开场日计算的网址摘要，沿用原始 .status 文件。报名助手源码位于 `skill-install/registration/`，仓库 CLI 直接调用模块，运行 `python3 skill-install/package.py` 时将查询和报名所用的同一套记录逻辑嵌入单文件安装包。
+
 ### 仓库版命令
 
 - `python3 -I skill-install/signup.py inspect --selected --url "$url"` 用于单场核验。仅复用最近 15 分钟的匿名检查摘要，不代表报名时的实时状态。

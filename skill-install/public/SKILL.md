@@ -2,7 +2,7 @@
 name: ai-event-radar
 description: 通过 AI 活动雷达查询近期和未来的 AI 活动，优先中国（含港澳台）。支持活动行、Luma、魔搭社区、腾讯问卷、问卷星和飞书表单的报名协助，每次只问一项缺失资料，经同意在本机保存并复用，按用户明确请求填写单场免费活动报名表并经本人确认后提交。用于按来源、竞赛类别、城市、日期、技术、商业方向、活动类型、参与门槛和价值筛选，查询报名入口、跨渠道去重统计、检查渠道覆盖、整理活动周报与公告草稿。
 metadata:
-  version: "1.3.2"
+  version: "1.4.0"
   author: "Yang Zhao"
   homepage: "https://bonjour.bio/yangzhao"
   attribution: "Made by Yang Zhao"
@@ -26,6 +26,8 @@ sed -n '/^# radar-update-start$/,/^# radar-update-end$/p' "$skill" | python3 -I 
 - 未知或本地修改的版本保留原文件。遇到检查失败、缺少工具、网络受限或宿主禁止运行命令，继续使用原有规则。不得绕过校验、覆盖本地修改或把查询内容发给版本服务。
 
 ## 查询
+
+默认按本机记录排除已报名、待审核、候补及结果待核实的场次。用 `registration="mine"` 查看所查范围内有本机提交记录的活动及 `registrationStatus`，用 `registration="all"` 包含已报名，恢复排除用 `registration="available"`。按 `total` 报个人筛选后数量，`publicTotal`（如有）、联动选项和分享链接为公开口径。记录只在本机使用，未匹配不表示从未报名。
 
 查找、推荐、比较和统计只用雷达结果与已有缓存。未选定单场且未明确要求核验或报名时，不访问第三方网站。不得批量打开详情、预览链接、探测余票或用搜索、脚本、浏览器及其他工具绕过内置助手。资料不足标为待核实。
 
@@ -54,6 +56,301 @@ from datetime import date, timedelta
 from unicodedata import normalize
 from urllib.parse import urlencode, urlunsplit
 from urllib.request import Request, urlopen
+
+# radar-records-start
+from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlsplit
+import hashlib
+import ipaddress
+import json
+import re
+
+
+# records
+SUBMITTED = "表单已提交，报名结果待核实"
+
+
+STATUS = {
+    "已报名": r"(?:您|你)?已(?:经)?报名|already registered|you['’]re registered",
+    "待审核": (
+        r"(?:报名|申请|报名申请)?(?:待|等待|请等待|请耐心等待|正在等待)(?:主办方|主办单位|组织方)?(?:审核|审批)"
+        r"|(?:报名|申请|报名申请|主办方)?审核中|申请已提交|pending approval|request submitted|pending review"
+    ),
+    SUBMITTED: (
+        r"(?:报名申请|报名信息|报名|表单|问卷|您的答卷|答卷)?(?:已(?:经)?提交|提交成功|提交完成)"
+        r"|response submitted"
+    ),
+    "候补": r"已加入候补名单|已加入候补|候补中|on the waitlist|waitlisted",
+    "报名成功": r"报名成功|提交报名成功|注册参会成功|registration (successful|confirmed)|you['’]re going",
+    "报名失败": r"报名失败|提交失败|审核未通过|未通过审核|registration failed",
+    "报名关闭": r"报名已截止|报名截止了|已售罄|名额已满|报名已结束|registration closed|sold out",
+}
+
+
+SERVICE = "ai-event-radar"
+
+
+def origin(url):
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or "\\" in url
+        or any(c.isspace() for c in url)
+    ):
+        raise ValueError("仅接受公开 HTTPS 页面")
+    try:
+        ipaddress.ip_address(parsed.hostname)
+    except ValueError:
+        if re.fullmatch(
+            r"[a-z0-9.-]+\.[a-z]{2,}", parsed.hostname
+        ) and not parsed.hostname.endswith((".local", ".localhost", ".internal")):
+            return "https://" + parsed.netloc.lower()
+    raise ValueError("请选择公开报名网址")
+
+
+def record_identity(site):
+    # Normalize only known event links. This does not grant trust to navigate aliases.
+    from urllib.parse import parse_qs
+
+    host = site.hostname or ""
+    path = unquote(site.path).rstrip("/")
+    if host == "huodongxing.com" or host.endswith(".huodongxing.com"):
+        event = re.fullmatch(r"/event/(\d+)(?:/register|/signup)?", path, re.IGNORECASE)
+        if event:
+            return "www.huodongxing.com/event/" + event[1]
+        if path.lower() in {"/event", "/event/detail", "/event/reg_submit"}:
+            ids = [
+                value
+                for name, values in parse_qs(site.query).items()
+                if name.lower() in {"id", "eventid", "event_id"}
+                for value in values
+            ]
+            if len(ids) == 1 and re.fullmatch(r"\d+", ids[0]):
+                return "www.huodongxing.com/event/" + ids[0]
+    if host in {"luma.com", "lu.ma"} and re.fullmatch(r"/[a-zA-Z0-9_-]+", path):
+        return "luma.com" + path
+    if host in {"modelscope.cn", "www.modelscope.cn"}:
+        event = re.fullmatch(
+            r"(/events/\d+)(?:/活动介绍|/form|/registration-form)?", path
+        )
+        if event:
+            return "modelscope.cn" + event[1]
+    return site.netloc.lower() + site.path.rstrip("/")
+
+
+def result_identity(site):
+    # These routes may be read as receipts, never used as form destinations.
+    path = site.path.rstrip("/").lower()
+    host = site.hostname or ""
+    if (host == "huodongxing.com" or host.endswith(".huodongxing.com")) and path in {
+        "/event/success",
+        "/event/result",
+        "/event/reg_success",
+        "/event/registration_success",
+    }:
+        ids = [
+            v
+            for k, v in parse_qsl(site.query, keep_blank_values=True)
+            if k.lower() in {"eid", "id", "eventid", "event_id"}
+        ]
+        if len(ids) == 1 and re.fullmatch(r"[0-9]+", ids[0]):
+            return "www.huodongxing.com/event/" + ids[0]
+        return None
+    return record_identity(site)
+
+
+def records_dir():
+    return Path.home() / ".local" / "state" / SERVICE
+
+
+def record_keys(url, occurrence):
+    origin(url)
+    site = urlsplit(url)
+    canonical = result_identity(site)
+    if not canonical:
+        raise ValueError("回执编号不明确")
+    legacy = site.netloc.lower() + site.path.rstrip("/")
+    if canonical == legacy and not canonical.startswith("www.huodongxing.com/event/"):
+        identifiers = sorted(
+            (k.lower(), v)
+            for k, v in parse_qsl(site.query)
+            if k.lower()
+            in {
+                "id",
+                "eventid",
+                "event_id",
+                "eid",
+                "formid",
+                "form_id",
+                "sessionid",
+                "session_id",
+            }
+        )
+        if identifiers:
+            canonical += "?" + json.dumps(identifiers, separators=(",", ":"))
+    return tuple(
+        dict.fromkeys(
+            hashlib.sha256((identity + "\n" + occurrence).encode()).hexdigest()
+            for identity in (canonical, legacy)
+        )
+    )
+
+
+def read_aliases():
+    try:
+        aliases = json.loads(
+            (records_dir() / "aliases.json").read_text(encoding="utf8")
+        )
+    except FileNotFoundError:
+        return {}
+    if not isinstance(aliases, dict) or any(
+        not isinstance(k, str) or not re.fullmatch("[0-9a-f]{64}", k)
+        for k in (*aliases.keys(), *aliases.values())
+    ):
+        raise ValueError("本机报名关联索引无效")
+    return aliases
+
+
+def record_path(url, occurrence, aliases=None):
+    if aliases is None:
+        aliases = read_aliases()
+    keys = record_keys(url, occurrence)
+    directory = records_dir()
+    candidates = list(dict.fromkeys([aliases.get(keys[0], keys[0]), *keys]))
+    for k in candidates:
+        path = directory / (k + ".status")
+        if path.exists():
+            return path
+    return directory / (candidates[0] + ".status")
+
+
+def associate(url, sources, occurrence, *, historical=False):
+    """Caller holds the local index lock. Store hashes only and never copy status."""
+    from tempfile import NamedTemporaryFile
+
+    aliases = read_aliases()
+    keys = set()
+    for source in [url, *sources]:
+        if urlsplit(source).path.rstrip("/") == "":
+            raise ValueError("来源必须是具体活动页")
+        # Shared receipt paths must not associate unrelated events on the same day.
+        canonical, *legacy = record_keys(source, occurrence)
+        keys.add(canonical)
+        keys.update(k for k in legacy if (records_dir() / (k + ".status")).exists())
+    keys.update(aliases.get(k, k) for k in tuple(keys))
+    existing = {k for k in keys if (records_dir() / (k + ".status")).exists()}
+    if len(existing) > 1:
+        raise ValueError("关联的场次已有不同记录，请人工核对")
+    if historical and not existing:
+        raise ValueError("没有可关联的历史提交记录")
+    root = next(iter(existing), record_path(url, occurrence, aliases).stem)
+    keys.update(k for k, v in aliases.items() if v in keys)
+    aliases.update(dict.fromkeys(keys, root))
+    folder = records_dir()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", encoding="utf8", dir=folder, delete=False) as f:
+        json.dump(aliases, f, sort_keys=True)
+    Path(f.name).replace(folder / "aliases.json")
+
+
+def local_status(path):
+    if not path.exists():
+        return "本机无提交记录，不能据此判断官网状态"
+    state = path.read_text(encoding="utf8").strip()
+    return state if state in STATUS else "结果待核实"
+
+
+def save_result(path, state):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not path.exists() or path.read_text(encoding="utf8") in {
+        "结果待核实",
+        SUBMITTED,
+        "待审核",
+        "候补",
+        "",
+    }:
+        if (
+            state == SUBMITTED
+            and path.exists()
+            and local_status(path) in {"待审核", "候补"}
+        ):
+            return
+        path.write_text(state, encoding="utf8")
+
+
+# personalization
+"""Apply private registration filters after the public query, before truncation."""
+
+
+
+def event_urls(row):
+    for field in ("url", "registration", "sources", "registrations", "signupSources"):
+        value = row.get(field)
+        for entry in value if isinstance(value, list) else [value]:
+            url = entry.get("url") if isinstance(entry, dict) else entry
+            if isinstance(url, str) and url.startswith("https://"):
+                yield url
+
+
+def registration_state(row, aliases, known):
+    occurrence = row.get("date")
+    if not occurrence:
+        return None
+    states = set()
+    for url in set(event_urls(row)):
+        try:
+            path = record_path(url, occurrence, aliases)
+        except ValueError:
+            continue
+        if path in known:
+            states.add(known[path])
+    if not states:
+        return None
+    return states.pop() if len(states) == 1 else "结果待核实"
+
+
+def personal_query(api, body, mode):
+    if mode not in {"available", "mine", "all"}:
+        raise ValueError("请使用 available、mine 或 all")
+    if mode == "all":
+        return api("/api/events", body)
+    aliases = read_aliases()
+    known = {path: local_status(path) for path in records_dir().glob("*.status")}
+    if not known and mode == "available":
+        return api("/api/events", body)
+    limit = body["limit"]
+    request = {**body, "limit": max(limit, 500)}
+    result = api("/api/events", request)
+    total = result["total"]
+    items = []
+    matched = 0
+    offset = 0
+    page = result
+    while True:
+        for row in page["items"]:
+            state = registration_state(row, aliases, known)
+            if mode == "mine":
+                if not state:
+                    continue
+                row = {**row, "registrationStatus": state}
+            elif state and state not in {"报名失败", "报名关闭"}:
+                continue
+            matched += 1
+            if len(items) < limit:
+                items.append(row)
+        offset += len(page["items"])
+        if offset >= total:
+            break
+        if not page["items"] or offset > 50000:
+            raise ValueError("查询结果不完整，请缩小范围")
+        previous = page["items"][-1]["url"]
+        page = api("/api/events", {**request, "offset": offset})
+        if page["total"] != total or page.get("previousUrl") != previous:
+            raise ValueError("数据批次已变化，请重新查询")
+    return {**result, "items": items, "total": matched, "publicTotal": total}
+# radar-records-end
 
 BASE = "https://radar.yangzhao.tech"
 
@@ -100,7 +397,7 @@ def search(previous=None, **changes):
     if changes.get("kind") == ["竞赛"]:
         c["kind"] = [] if changes.get("site") and c["site"] == ["Kaggle"] else ["普通竞赛", "黑客松"]
     extra = set(c) - set(state["labels"]) - {
-        "window", "dates", "topics", "literal", "keyword", "status", "sort", "exclude", "limit"
+        "window", "dates", "topics", "literal", "keyword", "status", "sort", "exclude", "limit", "registration"
     }
     if extra:
         raise ValueError(f"请核对筛选字段 {extra}")
@@ -140,7 +437,7 @@ def search(previous=None, **changes):
     body = dict(filters=filters, dates=dates, period=period, sort=order,
                 keyword=c.get("keyword", ""), exclude=c.get("exclude", False),
                 topics=topics, expandTopics=expand, limit=c.get("limit", 30))
-    result = api("/api/events", body)
+    result = personal_query(api, body, c.get("registration", "available"))
     query = dict(filters)
     if period != "全部":
         query["status"] = period
@@ -207,7 +504,8 @@ conditions, result, link = search(conditions, site=[])
 - 同一台设备的同一用户按平台共享访问限制。同平台不可并发，结束后间隔至少 60 秒。403、429、503 或风控页立即停止并冷却至少 24 小时，遵守更长的 Retry-After。不可自动重试、换入口或另行探测。用户要求暂停某站时用 `pause --url "$url"` 在本机持久暂停。仅当用户明确要求恢复才用 `resume --url "$url"`，仍须遵守冷却。两者均不联网。
 - 登录默认使用临时窗口。用户同意在本机保留该网站登录和浏览数据后，首次报名加 `--remember-login`，由本人登录。以后同源报名或核验回执优先复用该专用浏览器配置，过期由本人重新登录。不会读取日常浏览器。共享设备使用 `--private` 临时会话。用户明确要求清除时用 `forget-login --url "$url"` 删除该站专用配置，不删除报名资料和提交记录。
 - 官网可能先完成报名。确认、取消或返回助手时先查同场回执，结果页只读。需核对同源网站、活动编号及明确的报名状态，不能仅凭成功页网址、电子票入口或「已提交」判定成功。待审核、候补或证据冲突时不重报。
-- 中断或排除已报活动时先用 `status --url "$url" --date "$date"` 离线查看本机场次记录，无记录不代表未报。已有记录不重复报名。仅当用户要求核对该场回执时，用 `verify --selected --url "$url" --date "$date"` 只读打开原页，不进表、不重提。没有明确结果则保留原记录，提示本人核对官方通知。
+- 同一场从聚合页跳到正式报名页时，register 必须同时传正式网址 `--url` 和已核实的原始活动页 `--source-url`（可重复），两者相同则省略后者。不使用列表页、私人链接或未经核实的同名活动。历史补关联用 `link --url "$url" --source-url "$source" --date "$date"`，只操作本机已有记录，不联网、不提交。旧记录无法反推未知入口，不靠标题猜测。
+- 中断时先用 `status --url "$url" --date "$date"` 离线查看本机场次记录，无记录不代表未报。已有记录不重复报名。仅当用户要求核对该场回执时，用 `verify --selected --url "$url" --date "$date"` 只读打开原页，不进表、不重提。没有明确结果则保留原记录，提示本人核对官方通知。
 
 ### 对话收集与复用
 
@@ -222,7 +520,7 @@ conditions, result, link = search(conditions, site=[])
 
 ```sh
 sed -n '/^# radar-signup-start$/,/^# radar-signup-end$/p' "$skill" | python3 -I - inspect --selected --url "$url"
-python3 -I -c "$(sed -n '/^# radar-signup-start$/,/^# radar-signup-end$/p' "$skill")" register --selected --chat --url "$url" --event "$event" --date "$date"
+python3 -I -c "$(sed -n '/^# radar-signup-start$/,/^# radar-signup-end$/p' "$skill")" register --selected --chat --url "$url" --source-url "$source" --event "$event" --date "$date"
 sed -n '/^# radar-signup-start$/,/^# radar-signup-end$/p' "$skill" | python3 -I - profile
 sed -n '/^# radar-signup-start$/,/^# radar-signup-end$/p' "$skill" | python3 -I - forget
 ```
@@ -231,8 +529,13 @@ sed -n '/^# radar-signup-start$/,/^# radar-signup-end$/p' "$skill" | python3 -I 
 
 ```python3
 # radar-signup-start
-"""User-supervised registration for one free event. Never log form values."""
-
+from contextlib import contextmanager
+from contextlib import nullcontext
+from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 import argparse
 import hashlib
 import ipaddress
@@ -240,31 +543,12 @@ import json
 import re
 import sys
 import time
-from contextlib import contextmanager, nullcontext
-from pathlib import Path
-from urllib.parse import parse_qsl, unquote, urlsplit
 
-FIELDS = {
-    "姓名": "姓名|真实姓名|名字|name|fullname|yourname|realname",
-    "手机号": "手机|手机号|手机号码|联系电话|电话|phone|mobile|tel|phonenumber|mobilephone",
-    "邮箱": "电子邮件|电子邮箱|邮箱|邮箱地址|常用邮箱|email|emailaddress|youremail",
-    "公司": "公司|单位|公司名称|工作单位|所在公司|组织|机构|company|organization|employer",
-    "微信": "微信|微信号|微信id|wechat|wechatid",
-    "主营类目": "主营类目|主营品类|主营产品类目|主营产品类别",
-    "主营跨境平台": "主营跨境平台|主要跨境平台|主营跨境电商平台",
-    "职位": "职位|职务|岗位|jobtitle|position|role",
-    "城市": "城市|所在城市|常驻城市|city",
-    "个人主页": "个人主页|个人网站|website|homepage|personalwebsite",
-    "个人介绍": "个人介绍|个人简介|自我介绍|bio|aboutyou",
-    "兴趣方向": "兴趣方向|感兴趣的方向|interests",
-}
-BUSINESS = {"主营类目", "主营跨境平台"}
-ONE_TIME = {
-    "现场提问": "现场提问|想问的问题|想向嘉宾提问的问题|给嘉宾的问题",
-    "报名理由": "报名理由|报名原因|申请理由",
-    "参会目的": "参会目的|参与目的|参会目标",
-}
+
+# records
 SUBMITTED = "表单已提交，报名结果待核实"
+
+
 STATUS = {
     "已报名": r"(?:您|你)?已(?:经)?报名|already registered|you['’]re registered",
     "待审核": (
@@ -280,57 +564,9 @@ STATUS = {
     "报名失败": r"报名失败|提交失败|审核未通过|未通过审核|registration failed",
     "报名关闭": r"报名已截止|报名截止了|已售罄|名额已满|报名已结束|registration closed|sold out",
 }
-BLOCKED = re.compile(
-    r"非免费|不免费|not free|已截止|报名结束|售罄|名额已满|已取消|已结束|(?<!视为)已报名|候补|已提交|未开放|"
-    r"押金|已满员|名额不足|已过期|登录后|实名验证|身份证|护照|支付|付款|付费|收费|购票|票价|订单|保证金|验证码|人机验证|"
-    r"[¥￥$€£]|\d\s*元|(?:价格|总价|合计|费用|报名费|服务费|手续费|price|total)\s*[:：]?\s*\d|"
-    r"(?:\b(?:cny|rmb|usd)\s*\d|\d\s*(?:cny|rmb|usd)\b)|captcha|payment|checkout|sold out|"
-    r"\bpaid\b|deposit|cancelled|canceled|waitlist|registration closed|already registered|verification code",
-    re.IGNORECASE,
-)
-FREE = re.compile(
-    r"免费(?:报名|参会|参加|注册|入场|票)|免票|免报名费|无需费用|(?:报名|参会|费用|活动费)[:： ]*免费|"
-    r"free (?:registration|event|admission|ticket|entry|to attend)|(?:^|\n)\s*(?:免费|free)\s*(?:$|\n)",
-    re.IGNORECASE,
-)
-SUBMIT = re.compile(
-    r"^(提交报名|确认报名|立即报名|报名|提交申请|申请报名|提交问卷|提交|register|submit|request to join|sign up)$",
-    re.IGNORECASE,
-)
+
+
 SERVICE = "ai-event-radar"
-PROFILE = "registration-profile"
-
-
-def secure_store():
-    try:
-        import keyring
-
-        backend = keyring.get_keyring()
-        if backend.__class__.__module__ in {
-            "keyring.backends.macOS",
-            "keyring.backends.Windows",
-            "keyring.backends.SecretService",
-            "keyring.backends.kwallet",
-        }:
-            return backend
-    except (ImportError, RuntimeError, OSError):
-        return None
-    return None
-
-
-def field_name(text):
-    label = re.sub(r"[\s*＊:：_\-]", "", text).lower()
-    label = re.sub(r"^(?:\d+[.、]?)?(?:请输入|请填写)?(?:您的|你的)?", "", label)
-    label = re.sub(r"[（(](必填|required)[）)]$", "", label)
-    parts = label.strip("\u200b").split("/")
-    return next(
-        (
-            key
-            for key, pattern in (FIELDS | ONE_TIME).items()
-            if all(re.fullmatch(pattern, part) for part in parts)
-        ),
-        None,
-    )
 
 
 def origin(url):
@@ -353,15 +589,213 @@ def origin(url):
     raise ValueError("请选择公开报名网址")
 
 
-# All installed copies and the repository helper share this per-user state.
+def record_identity(site):
+    # Normalize only known event links. This does not grant trust to navigate aliases.
+    from urllib.parse import parse_qs
+
+    host = site.hostname or ""
+    path = unquote(site.path).rstrip("/")
+    if host == "huodongxing.com" or host.endswith(".huodongxing.com"):
+        event = re.fullmatch(r"/event/(\d+)(?:/register|/signup)?", path, re.IGNORECASE)
+        if event:
+            return "www.huodongxing.com/event/" + event[1]
+        if path.lower() in {"/event", "/event/detail", "/event/reg_submit"}:
+            ids = [
+                value
+                for name, values in parse_qs(site.query).items()
+                if name.lower() in {"id", "eventid", "event_id"}
+                for value in values
+            ]
+            if len(ids) == 1 and re.fullmatch(r"\d+", ids[0]):
+                return "www.huodongxing.com/event/" + ids[0]
+    if host in {"luma.com", "lu.ma"} and re.fullmatch(r"/[a-zA-Z0-9_-]+", path):
+        return "luma.com" + path
+    if host in {"modelscope.cn", "www.modelscope.cn"}:
+        event = re.fullmatch(
+            r"(/events/\d+)(?:/活动介绍|/form|/registration-form)?", path
+        )
+        if event:
+            return "modelscope.cn" + event[1]
+    return site.netloc.lower() + site.path.rstrip("/")
+
+
+def result_identity(site):
+    # These routes may be read as receipts, never used as form destinations.
+    path = site.path.rstrip("/").lower()
+    host = site.hostname or ""
+    if (host == "huodongxing.com" or host.endswith(".huodongxing.com")) and path in {
+        "/event/success",
+        "/event/result",
+        "/event/reg_success",
+        "/event/registration_success",
+    }:
+        ids = [
+            v
+            for k, v in parse_qsl(site.query, keep_blank_values=True)
+            if k.lower() in {"eid", "id", "eventid", "event_id"}
+        ]
+        if len(ids) == 1 and re.fullmatch(r"[0-9]+", ids[0]):
+            return "www.huodongxing.com/event/" + ids[0]
+        return None
+    return record_identity(site)
+
+
+def records_dir():
+    return Path.home() / ".local" / "state" / SERVICE
+
+
+def record_keys(url, occurrence):
+    origin(url)
+    site = urlsplit(url)
+    canonical = result_identity(site)
+    if not canonical:
+        raise ValueError("回执编号不明确")
+    legacy = site.netloc.lower() + site.path.rstrip("/")
+    if canonical == legacy and not canonical.startswith("www.huodongxing.com/event/"):
+        identifiers = sorted(
+            (k.lower(), v)
+            for k, v in parse_qsl(site.query)
+            if k.lower()
+            in {
+                "id",
+                "eventid",
+                "event_id",
+                "eid",
+                "formid",
+                "form_id",
+                "sessionid",
+                "session_id",
+            }
+        )
+        if identifiers:
+            canonical += "?" + json.dumps(identifiers, separators=(",", ":"))
+    return tuple(
+        dict.fromkeys(
+            hashlib.sha256((identity + "\n" + occurrence).encode()).hexdigest()
+            for identity in (canonical, legacy)
+        )
+    )
+
+
+def read_aliases():
+    try:
+        aliases = json.loads(
+            (records_dir() / "aliases.json").read_text(encoding="utf8")
+        )
+    except FileNotFoundError:
+        return {}
+    if not isinstance(aliases, dict) or any(
+        not isinstance(k, str) or not re.fullmatch("[0-9a-f]{64}", k)
+        for k in (*aliases.keys(), *aliases.values())
+    ):
+        raise ValueError("本机报名关联索引无效")
+    return aliases
+
+
+def record_path(url, occurrence, aliases=None):
+    if aliases is None:
+        aliases = read_aliases()
+    keys = record_keys(url, occurrence)
+    directory = records_dir()
+    candidates = list(dict.fromkeys([aliases.get(keys[0], keys[0]), *keys]))
+    for k in candidates:
+        path = directory / (k + ".status")
+        if path.exists():
+            return path
+    return directory / (candidates[0] + ".status")
+
+
+def associate(url, sources, occurrence, *, historical=False):
+    """Caller holds the local index lock. Store hashes only and never copy status."""
+    from tempfile import NamedTemporaryFile
+
+    aliases = read_aliases()
+    keys = set()
+    for source in [url, *sources]:
+        if urlsplit(source).path.rstrip("/") == "":
+            raise ValueError("来源必须是具体活动页")
+        # Shared receipt paths must not associate unrelated events on the same day.
+        canonical, *legacy = record_keys(source, occurrence)
+        keys.add(canonical)
+        keys.update(k for k in legacy if (records_dir() / (k + ".status")).exists())
+    keys.update(aliases.get(k, k) for k in tuple(keys))
+    existing = {k for k in keys if (records_dir() / (k + ".status")).exists()}
+    if len(existing) > 1:
+        raise ValueError("关联的场次已有不同记录，请人工核对")
+    if historical and not existing:
+        raise ValueError("没有可关联的历史提交记录")
+    root = next(iter(existing), record_path(url, occurrence, aliases).stem)
+    keys.update(k for k, v in aliases.items() if v in keys)
+    aliases.update(dict.fromkeys(keys, root))
+    folder = records_dir()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", encoding="utf8", dir=folder, delete=False) as f:
+        json.dump(aliases, f, sort_keys=True)
+    Path(f.name).replace(folder / "aliases.json")
+
+
+def local_status(path):
+    if not path.exists():
+        return "本机无提交记录，不能据此判断官网状态"
+    state = path.read_text(encoding="utf8").strip()
+    return state if state in STATUS else "结果待核实"
+
+
+def save_result(path, state):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not path.exists() or path.read_text(encoding="utf8") in {
+        "结果待核实",
+        SUBMITTED,
+        "待审核",
+        "候补",
+        "",
+    }:
+        if (
+            state == SUBMITTED
+            and path.exists()
+            and local_status(path) in {"待审核", "候补"}
+        ):
+            return
+        path.write_text(state, encoding="utf8")
+
+
+# providers
+def platform(url):
+    host = urlsplit(url).hostname or ""
+    if host.endswith(".feishu.cn") or host == "feishu.cn":
+        return "飞书表单"
+    if host in {"wjx.cn", "wjx.top"} or host.endswith((".wjx.cn", ".wjx.top")):
+        return "问卷星"
+    return {
+        "huodongxing.com": "活动行",
+        "www.huodongxing.com": "活动行",
+        "luma.com": "Luma",
+        "lu.ma": "Luma",
+        "modelscope.cn": "魔搭社区",
+        "www.modelscope.cn": "魔搭社区",
+        "wj.qq.com": "腾讯问卷",
+    }.get(host, "通用")
+
+
+# protection
 VISIT_GAP = 60
+
+
 INSPECTION_TTL = 15 * 60
+
+
 RISK_COOLDOWN = 24 * 3600
+
+
 RISK_STATUSES = {403, 429, 503}
+
+
 RISK_URL = re.compile(
     r"/(?:rush/|access_rewrite(?:\.|/|$)|cdn-cgi/challenge-platform/|(?:403|429|503|50x)\.html)",
     re.IGNORECASE,
 )
+
+
 RISK_TEXT = re.compile(
     r"频繁访问|403 forbidden|访问过于频繁|访问太频繁|请求过于频繁|请求频率过高|访问受限|限制访问|异常访问|"
     r"系统正在升级|访问被拒绝|您的访问已被拦截|网络环境异常|IP.{0,10}(?:封禁|被封|限制访问)|"
@@ -369,6 +803,8 @@ RISK_TEXT = re.compile(
     r"(?:error|http)\s*(?:403|429|503)\b|just a moment\.\.\.|verify you are human",
     re.IGNORECASE,
 )
+
+
 GROUPS = {
     "huodongxing.com": "huodongxing.com",
     "luma.com": "luma.com",
@@ -466,6 +902,8 @@ def site_lock(key):
 
 
 PAUSE_NOTICE = "本机已暂停该平台，未继续访问。"
+
+
 RISK_NOTICE = "检测到访问限制，已停止请求并进入至少 24 小时冷却。请勿自动重试。"
 
 
@@ -626,6 +1064,7 @@ def check_page(page):
     visit.check()
 
 
+# receipts
 def receipt(page):
     check_page(page)
     # Some sites render the receipt as plain lines, with no heading or ARIA role.
@@ -686,21 +1125,386 @@ def receipt_status(lines):
     return matches.pop() if len(matches) == 1 else "结果待核实"
 
 
-def platform(url):
-    host = urlsplit(url).hostname or ""
-    if host.endswith(".feishu.cn") or host == "feishu.cn":
-        return "飞书表单"
-    if host in {"wjx.cn", "wjx.top"} or host.endswith((".wjx.cn", ".wjx.top")):
-        return "问卷星"
-    return {
-        "huodongxing.com": "活动行",
-        "www.huodongxing.com": "活动行",
-        "luma.com": "Luma",
-        "lu.ma": "Luma",
-        "modelscope.cn": "魔搭社区",
-        "www.modelscope.cn": "魔搭社区",
-        "wj.qq.com": "腾讯问卷",
-    }.get(host, "通用")
+def receipt_matches(target, current, action=""):
+    try:
+        if origin(current) != origin(target):
+            return False
+    except ValueError:
+        return False
+    source, dest = urlsplit(target), urlsplit(current)
+    identity = result_identity(source)
+    candidate = result_identity(dest)
+    if not identity or not candidate:
+        return False
+    if identity != candidate:
+        # Only the reviewed form's exact POST endpoint after our own click.
+        return platform(target) == "通用" and current == action
+    if site_key(target) == "huodongxing.com" and identity.startswith(
+        "www.huodongxing.com/event/"
+    ):
+        expected_id = identity.rsplit("/", 1)[1]
+        if expected_id.isdigit():
+            return all(
+                v == expected_id
+                for k, v in parse_qsl(dest.query, keep_blank_values=True)
+                if k.lower() in {"eid", "eventid", "event_id", "id"}
+            )
+
+    # Preserve identifying query parameters for shared form URLs.
+    def params(site):
+        return sorted(
+            (k, v)
+            for k, v in parse_qsl(site.query, keep_blank_values=True)
+            if not k.lower().startswith("utm_") and k.lower() not in {"src", "ref"}
+        )
+
+    return params(source) == params(dest) and source.fragment == dest.fragment
+
+
+def matched_receipt(page, target, action="", wait_for_result=False):
+    # A completion tab may open while the original form waits for confirmation.
+    tabs = page.context.pages
+    if len(tabs) == 1:
+        candidate = tabs[0]
+    elif len(tabs) == 2 and page in tabs:
+        candidate = next(tab for tab in tabs if tab != page)
+        if result_identity(urlsplit(candidate.url)) == record_identity(
+            urlsplit(candidate.url)
+        ):
+            return None
+    else:
+        return None
+    current = candidate.url
+    if not receipt_matches(target, current, action):
+        return None
+    if candidate != page and hasattr(page, "_radar_visit"):
+        candidate._radar_visit = page._radar_visit
+    state = receipt(candidate)
+    site = urlsplit(current)
+    if wait_for_result and not state and result_identity(site) != record_identity(site):
+        # The page may have navigated before its result has rendered. Never click again.
+        for _ in range(10):
+            candidate.wait_for_timeout(200)
+            if candidate.url != current:
+                return "结果待核实"
+            state = receipt(candidate)
+            if state:
+                break
+        state = state or "结果待核实"
+    if candidate.url != current:
+        return None
+    return state
+
+
+def same_event(page, url):
+    return (
+        len(page.context.pages) == 1
+        and result_identity(urlsplit(url)) == record_identity(urlsplit(url))
+        and receipt_matches(url, page.url)
+        and record_identity(urlsplit(page.url)) == record_identity(urlsplit(url))
+    )
+
+
+def cancellation(page, url, path, fallback="未提交"):
+    # A participant can finish on the official site while the assistant waits.
+    status = matched_receipt(page, url, wait_for_result=True)
+    if status and status != "报名关闭":
+        save_result(path, status)
+        return status
+    return fallback
+
+
+# interface
+def focus(page):
+    page.bring_to_front()
+    if sys.platform != "darwin":
+        return
+    # Foreground only the headed Chrome launched by this assistant.
+    import subprocess
+
+    from playwright.sync_api import Error
+
+    try:
+        session = page.context.browser.new_browser_cdp_session()
+        try:
+            processes = session.send("SystemInfo.getProcessInfo")["processInfo"]
+            pid = next(
+                int(item["id"]) for item in processes if item["type"] == "browser"
+            )
+        finally:
+            session.detach()
+        script = f"ObjC.import('AppKit');$.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).activateWithOptions(3)"
+        subprocess.run(
+            ["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
+            capture_output=True,
+            timeout=3,
+            check=False,
+        )
+    except (Error, StopIteration, OSError, subprocess.TimeoutExpired):
+        return
+
+
+def panel(ui, title, note, accept, fields=(), initial=None, remember=False):
+    # Isolated offline context, no remote scripts or interpolation of user values.
+    ui.set_content("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+    <title>AI 活动雷达 · 单场报名</title>
+    <style>body{max-width:32rem;margin:0 auto;padding:1rem;font:16px/1.65 system-ui;color:#202038}
+    p{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block;margin:.25rem 0}
+    input:not([type=checkbox]){display:block;width:95%;padding:.3rem;font:inherit}
+    button{font:inherit;padding:.5rem 1rem;margin:.5rem .6rem 0 0;cursor:pointer}
+    #ok{background:#613acc;color:white;border:0;border-radius:.4rem}</style>
+    <h2></h2><p></p><main></main><button id="ok"></button><button id="cancel">取消</button></html>""")
+    ui.evaluate(
+        """({title,note,accept,fields,initial,remember})=>{
+      window.choice=null;
+      document.querySelector('h2').textContent=title;
+      document.querySelector('p').textContent=note;
+      const main=document.querySelector('main');
+      for(const name of fields){
+        const label=document.createElement('label'), input=document.createElement('input');
+        label.textContent=name;input.name=name;input.autocomplete='off';input.value=initial[name]||'';
+        label.append(input); main.append(label);
+      }
+      if(remember){
+        const label=document.createElement('label'), c=document.createElement('input');
+        c.type='checkbox';label.append(c,' 保存常用资料到系统钥匙串（跨境业务仅用于同类活动，活动问答不保存）');main.append(label);
+      }
+      const ok=document.querySelector('#ok');ok.textContent=accept;
+      ok.onclick=()=>{ok.disabled=true;window.choice=true};
+      document.querySelector('#cancel').onclick=()=>window.choice=false;
+    }""",
+        {
+            "title": title,
+            "note": note,
+            "accept": accept,
+            "fields": list(fields),
+            "initial": initial or {},
+            "remember": remember,
+        },
+    )
+    print("本机窗口 ·", accept, flush=True)
+    focus(ui)
+    try:
+        ui.wait_for_function("typeof window.choice==='boolean'", timeout=1200000)
+    except Exception:  # noqa: BLE001 - closing a panel is cancellation, never confirmation
+        return None
+    if not ui.evaluate("window.choice"):
+        return None
+    return ui.evaluate(
+        """()=>[Object.fromEntries([...document.querySelectorAll('input[name]')].map(e=>[e.name,e.value.trim()])),!!document.querySelector('input:checked')]"""
+    )
+
+
+# profile
+FIELDS = {
+    "姓名": "姓名|真实姓名|名字|name|fullname|yourname|realname",
+    "手机号": "手机|手机号|手机号码|联系电话|电话|phone|mobile|tel|phonenumber|mobilephone",
+    "邮箱": "电子邮件|电子邮箱|邮箱|邮箱地址|常用邮箱|email|emailaddress|youremail",
+    "公司": "公司|单位|公司名称|工作单位|所在公司|组织|机构|company|organization|employer",
+    "微信": "微信|微信号|微信id|wechat|wechatid",
+    "主营类目": "主营类目|主营品类|主营产品类目|主营产品类别",
+    "主营跨境平台": "主营跨境平台|主要跨境平台|主营跨境电商平台",
+    "职位": "职位|职务|岗位|jobtitle|position|role",
+    "城市": "城市|所在城市|常驻城市|city",
+    "个人主页": "个人主页|个人网站|website|homepage|personalwebsite",
+    "个人介绍": "个人介绍|个人简介|自我介绍|bio|aboutyou",
+    "兴趣方向": "兴趣方向|感兴趣的方向|interests",
+}
+
+
+BUSINESS = {"主营类目", "主营跨境平台"}
+
+
+ONE_TIME = {
+    "现场提问": "现场提问|想问的问题|想向嘉宾提问的问题|给嘉宾的问题",
+    "报名理由": "报名理由|报名原因|申请理由",
+    "参会目的": "参会目的|参与目的|参会目标",
+}
+
+
+PROFILE = "registration-profile"
+
+
+def secure_store():
+    try:
+        import keyring
+
+        backend = keyring.get_keyring()
+        if backend.__class__.__module__ in {
+            "keyring.backends.macOS",
+            "keyring.backends.Windows",
+            "keyring.backends.SecretService",
+            "keyring.backends.kwallet",
+        }:
+            return backend
+    except (ImportError, RuntimeError, OSError):
+        return None
+    return None
+
+
+def field_name(text):
+    label = re.sub(r"[\s*＊:：_\-]", "", text).lower()
+    label = re.sub(r"^(?:\d+[.、]?)?(?:请输入|请填写)?(?:您的|你的)?", "", label)
+    label = re.sub(r"[（(](必填|required)[）)]$", "", label)
+    parts = label.strip("\u200b").split("/")
+    return next(
+        (
+            key
+            for key, pattern in (FIELDS | ONE_TIME).items()
+            if all(re.fullmatch(pattern, part) for part in parts)
+        ),
+        None,
+    )
+
+
+def private_answer():
+    import getpass
+    import warnings
+
+    if not sys.stdin.isatty():
+        raise RuntimeError("需要独立终端")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        return getpass.getpass("等待对话回复 > ").strip()
+
+
+def save_answers(store, old, answers):
+    selected = {k: v for k, v in answers.items() if k in FIELDS and v}
+    if not selected:
+        return
+    merged = {k: v for k, v in (old | selected).items() if k in FIELDS and v}
+    store.set_password(SERVICE, PROFILE, json.dumps(merged))
+    if json.loads(store.get_password(SERVICE, PROFILE) or "{}") != merged:
+        raise RuntimeError("资料未保存")
+
+
+def conversation(mapping, old, store, site, temporary=()):
+    """Only emit trusted field names. No values in argv, output or plaintext files."""
+    values = {k: old.get(k, "") if k in FIELDS else "" for k in mapping}
+    missing = [k for k in values if not values[k]]
+    if not store:
+        print("凭据库不可用，本次仅临时填写。", flush=True)
+    if missing:
+        print("本场缺项", "、".join(missing), flush=True)
+    pending = set(missing)
+    for key in missing:
+        if key not in pending:
+            continue
+        while key in pending:
+            n = len(missing) - len(pending) + 1
+            print(
+                f"第 {n}/{len(missing)} 项 · {key}"
+                + ("（仅本次）" if key in ONE_TIME or key in temporary else ""),
+                flush=True,
+            )
+            line = private_answer()
+            if line == "取消":
+                return None
+            if line == "本机填写":
+                return "local"
+            if line == "跳过":
+                pending.remove(key)
+                break
+            try:
+                answer = json.loads(line)
+            except ValueError:
+                answer = None
+            if (
+                not isinstance(answer, dict)
+                or not answer
+                or not set(answer) <= pending
+                or not all(
+                    isinstance(v, str)
+                    and v.strip()
+                    and len(v) <= 1000
+                    and v.isprintable()
+                    for v in answer.values()
+                )
+            ):
+                print("请按缺项名称提供非空文本。", flush=True)
+                continue
+            for name, value in answer.items():
+                values[name] = value.strip()
+                pending.remove(name)
+    supplied = {k: v for k, v in values.items() if v}
+    if not supplied:
+        return "local"
+    saveable = [k for k in missing if k in FIELDS and k not in temporary and values[k]]
+    print("接收网站", site, "拟填写", "、".join(supplied), flush=True)
+    if store and saveable:
+        print("可保存至本机钥匙串", "、".join(saveable), flush=True)
+    while True:
+        print("等待本场填写授权（不提交）", flush=True)
+        decision = private_answer()
+        if decision == "取消":
+            return None
+        if decision == "本机填写":
+            return "local"
+        if decision == "授权填写":
+            return values, False
+        if decision == "保存并授权填写" and store and saveable:
+            return values, True
+
+
+def profile(ui, mode):
+    store = secure_store()
+    if mode != "register" and not store:
+        return "系统钥匙串不可用，未保存资料"
+    if mode == "forget":
+        if not panel(ui, "删除报名资料", "仅删除本机钥匙串中的报名资料。", "确认删除"):
+            return "已取消"
+        if store.get_password(SERVICE, PROFILE):
+            store.delete_password(SERVICE, PROFILE)
+        return "已删除"
+    try:
+        old = json.loads(store.get_password(SERVICE, PROFILE) or "{}") if store else {}
+        old = {k: v for k, v in old.items() if k in FIELDS and isinstance(v, str)}
+    except Exception:  # noqa: BLE001 - never print credential backend errors
+        if mode != "register":
+            return "无法访问系统钥匙串"
+        old, store = {}, None
+    if mode == "profile":
+        result = panel(
+            ui, "报名资料", "空白字段不会保存。", "保存到系统钥匙串", FIELDS, old
+        )
+        if not result:
+            return "已取消"
+        store.set_password(
+            SERVICE, PROFILE, json.dumps({k: v for k, v in result[0].items() if v})
+        )
+        return "资料已保存"
+    return old, store
+
+
+def scoped_answers(old, event):
+    # Existing business answers are for cross-border commerce only.
+    if re.search(r"跨境|出海电商|cross[- ]border", event, re.IGNORECASE):
+        return old
+    return {k: v for k, v in old.items() if k not in BUSINESS}
+
+
+# adapters
+BLOCKED = re.compile(
+    r"非免费|不免费|not free|已截止|报名结束|售罄|名额已满|已取消|已结束|(?<!视为)已报名|候补|已提交|未开放|"
+    r"押金|已满员|名额不足|已过期|登录后|实名验证|身份证|护照|支付|付款|付费|收费|购票|票价|订单|保证金|验证码|人机验证|"
+    r"[¥￥$€£]|\d\s*元|(?:价格|总价|合计|费用|报名费|服务费|手续费|price|total)\s*[:：]?\s*\d|"
+    r"(?:\b(?:cny|rmb|usd)\s*\d|\d\s*(?:cny|rmb|usd)\b)|captcha|payment|checkout|sold out|"
+    r"\bpaid\b|deposit|cancelled|canceled|waitlist|registration closed|already registered|verification code",
+    re.IGNORECASE,
+)
+
+
+FREE = re.compile(
+    r"免费(?:报名|参会|参加|注册|入场|票)|免票|免报名费|无需费用|(?:报名|参会|费用|活动费)[:： ]*免费|"
+    r"free (?:registration|event|admission|ticket|entry|to attend)|(?:^|\n)\s*(?:免费|free)\s*(?:$|\n)",
+    re.IGNORECASE,
+)
+
+
+SUBMIT = re.compile(
+    r"^(提交报名|确认报名|立即报名|报名|提交申请|申请报名|提交问卷|提交|register|submit|request to join|sign up)$",
+    re.IGNORECASE,
+)
 
 
 def luma_free(page):
@@ -735,6 +1539,8 @@ def luma_free(page):
 
 
 ZERO = r"0(?:\.0+)?"
+
+
 FREE_TOTAL = rf"(?:免费|[¥￥]?\s*{ZERO}\s*元?)"
 
 
@@ -862,7 +1668,6 @@ def open_entry(page):
     return ""
 
 
-# Limit custom controls to the corresponding platform's registration surface.
 ROOTS = {
     "活动行": "#hdx-forms-pc, #hdx-form-pc, .hdx-register-form",
     "Luma": "form.registration-form-container",
@@ -871,6 +1676,8 @@ ROOTS = {
     "腾讯问卷": ".survey-container, .questionnaire, .survey-wrap, .survey-form",
     "飞书表单": ".base-form-container",
 }
+
+
 QUESTIONS = r"""
 e=>{
  const labelled=e.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>document.getElementById(id)?.innerText).join(' ');
@@ -1076,124 +1883,6 @@ def inspect_form(page):
     return "可核对" if btn else "仅辅助填写，需手动提交", (form, btn, mapping)
 
 
-def focus(page):
-    page.bring_to_front()
-    if sys.platform != "darwin":
-        return
-    # Foreground only the headed Chrome launched by this assistant.
-    import subprocess
-
-    from playwright.sync_api import Error
-
-    try:
-        session = page.context.browser.new_browser_cdp_session()
-        try:
-            processes = session.send("SystemInfo.getProcessInfo")["processInfo"]
-            pid = next(
-                int(item["id"]) for item in processes if item["type"] == "browser"
-            )
-        finally:
-            session.detach()
-        script = f"ObjC.import('AppKit');$.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).activateWithOptions(3)"
-        subprocess.run(
-            ["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
-            capture_output=True,
-            timeout=3,
-            check=False,
-        )
-    except (Error, StopIteration, OSError, subprocess.TimeoutExpired):
-        return
-
-
-def private_answer():
-    import getpass
-    import warnings
-
-    if not sys.stdin.isatty():
-        raise RuntimeError("需要独立终端")
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", getpass.GetPassWarning)
-        return getpass.getpass("等待对话回复 > ").strip()
-
-
-def save_answers(store, old, answers):
-    selected = {k: v for k, v in answers.items() if k in FIELDS and v}
-    if not selected:
-        return
-    merged = {k: v for k, v in (old | selected).items() if k in FIELDS and v}
-    store.set_password(SERVICE, PROFILE, json.dumps(merged))
-    if json.loads(store.get_password(SERVICE, PROFILE) or "{}") != merged:
-        raise RuntimeError("资料未保存")
-
-
-def conversation(mapping, old, store, site, temporary=()):
-    """Only emit trusted field names. No values in argv, output or plaintext files."""
-    values = {k: old.get(k, "") if k in FIELDS else "" for k in mapping}
-    missing = [k for k in values if not values[k]]
-    if not store:
-        print("凭据库不可用，本次仅临时填写。", flush=True)
-    if missing:
-        print("本场缺项", "、".join(missing), flush=True)
-    pending = set(missing)
-    for key in missing:
-        if key not in pending:
-            continue
-        while key in pending:
-            n = len(missing) - len(pending) + 1
-            print(
-                f"第 {n}/{len(missing)} 项 · {key}"
-                + ("（仅本次）" if key in ONE_TIME or key in temporary else ""),
-                flush=True,
-            )
-            line = private_answer()
-            if line == "取消":
-                return None
-            if line == "本机填写":
-                return "local"
-            if line == "跳过":
-                pending.remove(key)
-                break
-            try:
-                answer = json.loads(line)
-            except ValueError:
-                answer = None
-            if (
-                not isinstance(answer, dict)
-                or not answer
-                or not set(answer) <= pending
-                or not all(
-                    isinstance(v, str)
-                    and v.strip()
-                    and len(v) <= 1000
-                    and v.isprintable()
-                    for v in answer.values()
-                )
-            ):
-                print("请按缺项名称提供非空文本。", flush=True)
-                continue
-            for name, value in answer.items():
-                values[name] = value.strip()
-                pending.remove(name)
-    supplied = {k: v for k, v in values.items() if v}
-    if not supplied:
-        return "local"
-    saveable = [k for k in missing if k in FIELDS and k not in temporary and values[k]]
-    print("接收网站", site, "拟填写", "、".join(supplied), flush=True)
-    if store and saveable:
-        print("可保存至本机钥匙串", "、".join(saveable), flush=True)
-    while True:
-        print("等待本场填写授权（不提交）", flush=True)
-        decision = private_answer()
-        if decision == "取消":
-            return None
-        if decision == "本机填写":
-            return "local"
-        if decision == "授权填写":
-            return values, False
-        if decision == "保存并授权填写" and store and saveable:
-            return values, True
-
-
 def incomplete(form):
     # Include custom required fields and consent controls outside native validation.
     root = form.locator(
@@ -1219,242 +1908,61 @@ def incomplete(form):
     return list(dict.fromkeys(missing))
 
 
-def panel(ui, title, note, accept, fields=(), initial=None, remember=False):
-    # Isolated offline context, no remote scripts or interpolation of user values.
-    ui.set_content("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-    <title>AI 活动雷达 · 单场报名</title>
-    <style>body{max-width:32rem;margin:0 auto;padding:1rem;font:16px/1.65 system-ui;color:#202038}
-    p{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block;margin:.25rem 0}
-    input:not([type=checkbox]){display:block;width:95%;padding:.3rem;font:inherit}
-    button{font:inherit;padding:.5rem 1rem;margin:.5rem .6rem 0 0;cursor:pointer}
-    #ok{background:#613acc;color:white;border:0;border-radius:.4rem}</style>
-    <h2></h2><p></p><main></main><button id="ok"></button><button id="cancel">取消</button></html>""")
-    ui.evaluate(
-        """({title,note,accept,fields,initial,remember})=>{
-      window.choice=null;
-      document.querySelector('h2').textContent=title;
-      document.querySelector('p').textContent=note;
-      const main=document.querySelector('main');
-      for(const name of fields){
-        const label=document.createElement('label'), input=document.createElement('input');
-        label.textContent=name;input.name=name;input.autocomplete='off';input.value=initial[name]||'';
-        label.append(input); main.append(label);
-      }
-      if(remember){
-        const label=document.createElement('label'), c=document.createElement('input');
-        c.type='checkbox';label.append(c,' 保存常用资料到系统钥匙串（跨境业务仅用于同类活动，活动问答不保存）');main.append(label);
-      }
-      const ok=document.querySelector('#ok');ok.textContent=accept;
-      ok.onclick=()=>{ok.disabled=true;window.choice=true};
-      document.querySelector('#cancel').onclick=()=>window.choice=false;
-    }""",
-        {
-            "title": title,
-            "note": note,
-            "accept": accept,
-            "fields": list(fields),
-            "initial": initial or {},
-            "remember": remember,
-        },
-    )
-    print("本机窗口 ·", accept, flush=True)
-    focus(ui)
-    try:
-        ui.wait_for_function("typeof window.choice==='boolean'", timeout=1200000)
-    except Exception:  # noqa: BLE001 - closing a panel is cancellation, never confirmation
-        return None
-    if not ui.evaluate("window.choice"):
-        return None
-    return ui.evaluate(
-        """()=>[Object.fromEntries([...document.querySelectorAll('input[name]')].map(e=>[e.name,e.value.trim()])),!!document.querySelector('input:checked')]"""
-    )
-
-
-def profile(ui, mode):
-    store = secure_store()
-    if mode != "register" and not store:
-        return "系统钥匙串不可用，未保存资料"
-    if mode == "forget":
-        if not panel(ui, "删除报名资料", "仅删除本机钥匙串中的报名资料。", "确认删除"):
-            return "已取消"
-        if store.get_password(SERVICE, PROFILE):
-            store.delete_password(SERVICE, PROFILE)
-        return "已删除"
-    try:
-        old = json.loads(store.get_password(SERVICE, PROFILE) or "{}") if store else {}
-        old = {k: v for k, v in old.items() if k in FIELDS and isinstance(v, str)}
-    except Exception:  # noqa: BLE001 - never print credential backend errors
-        if mode != "register":
-            return "无法访问系统钥匙串"
-        old, store = {}, None
-    if mode == "profile":
-        result = panel(
-            ui, "报名资料", "空白字段不会保存。", "保存到系统钥匙串", FIELDS, old
-        )
-        if not result:
-            return "已取消"
-        store.set_password(
-            SERVICE, PROFILE, json.dumps({k: v for k, v in result[0].items() if v})
-        )
-        return "资料已保存"
-    return old, store
-
-
-def record_identity(site):
-    # Normalize only known event links. This does not grant trust to navigate aliases.
-    from urllib.parse import parse_qs
-
-    host = site.hostname or ""
-    path = unquote(site.path).rstrip("/")
-    if host == "huodongxing.com" or host.endswith(".huodongxing.com"):
-        event = re.fullmatch(r"/event/(\d+)(?:/register|/signup)?", path, re.IGNORECASE)
-        if event:
-            return "www.huodongxing.com/event/" + event[1]
-        if path.lower() in {"/event", "/event/detail", "/event/reg_submit"}:
-            ids = [
-                value
-                for name, values in parse_qs(site.query).items()
-                if name.lower() in {"id", "eventid", "event_id"}
-                for value in values
-            ]
-            if len(ids) == 1 and re.fullmatch(r"\d+", ids[0]):
-                return "www.huodongxing.com/event/" + ids[0]
-    if host in {"luma.com", "lu.ma"} and re.fullmatch(r"/[a-zA-Z0-9_-]+", path):
-        return "luma.com" + path
-    if host in {"modelscope.cn", "www.modelscope.cn"}:
-        event = re.fullmatch(
-            r"(/events/\d+)(?:/活动介绍|/form|/registration-form)?", path
-        )
-        if event:
-            return "modelscope.cn" + event[1]
-    return site.netloc.lower() + site.path.rstrip("/")
-
-
-def result_identity(site):
-    # These routes may be read as receipts, never used as form destinations.
-    path = site.path.rstrip("/").lower()
-    host = site.hostname or ""
-    if (host == "huodongxing.com" or host.endswith(".huodongxing.com")) and path in {
-        "/event/success",
-        "/event/result",
-        "/event/reg_success",
-        "/event/registration_success",
-    }:
-        ids = [
-            v
-            for k, v in parse_qsl(site.query, keep_blank_values=True)
-            if k.lower() in {"eid", "id", "eventid", "event_id"}
-        ]
-        if len(ids) == 1 and re.fullmatch(r"[0-9]+", ids[0]):
-            return "www.huodongxing.com/event/" + ids[0]
-        return None
-    return record_identity(site)
-
-
-def receipt_matches(target, current, action=""):
-    try:
-        if origin(current) != origin(target):
-            return False
-    except ValueError:
-        return False
-    source, dest = urlsplit(target), urlsplit(current)
-    identity = result_identity(source)
-    candidate = result_identity(dest)
-    if not identity or not candidate:
-        return False
-    if identity != candidate:
-        # Only the reviewed form's exact POST endpoint after our own click.
-        return platform(target) == "通用" and current == action
-    if site_key(target) == "huodongxing.com" and identity.startswith(
-        "www.huodongxing.com/event/"
-    ):
-        expected_id = identity.rsplit("/", 1)[1]
-        if expected_id.isdigit():
-            return all(
-                v == expected_id
-                for k, v in parse_qsl(dest.query, keep_blank_values=True)
-                if k.lower() in {"eid", "eventid", "event_id", "id"}
-            )
-
-    # Preserve identifying query parameters for shared form URLs.
-    def params(site):
-        return sorted(
-            (k, v)
-            for k, v in parse_qsl(site.query, keep_blank_values=True)
-            if not k.lower().startswith("utm_") and k.lower() not in {"src", "ref"}
-        )
-
-    return params(source) == params(dest) and source.fragment == dest.fragment
-
-
-def matched_receipt(page, target, action="", wait_for_result=False):
-    # A completion tab may open while the original form waits for confirmation.
-    tabs = page.context.pages
-    if len(tabs) == 1:
-        candidate = tabs[0]
-    elif len(tabs) == 2 and page in tabs:
-        candidate = next(tab for tab in tabs if tab != page)
-        if result_identity(urlsplit(candidate.url)) == record_identity(
-            urlsplit(candidate.url)
-        ):
-            return None
-    else:
-        return None
-    current = candidate.url
-    if not receipt_matches(target, current, action):
-        return None
-    if candidate != page and hasattr(page, "_radar_visit"):
-        candidate._radar_visit = page._radar_visit
-    state = receipt(candidate)
-    site = urlsplit(current)
-    if wait_for_result and not state and result_identity(site) != record_identity(site):
-        # The page may have navigated before its result has rendered. Never click again.
-        for _ in range(10):
-            candidate.wait_for_timeout(200)
-            if candidate.url != current:
-                return "结果待核实"
-            state = receipt(candidate)
-            if state:
-                break
-        state = state or "结果待核实"
-    if candidate.url != current:
-        return None
-    return state
-
-
-def record_path(url, occurrence):
-    site = urlsplit(url)
-    directory = Path.home() / ".local" / "state" / SERVICE
-
-    def path_for(identity):
-        key = hashlib.sha256((identity + "\n" + occurrence).encode()).hexdigest()
-        return directory / (key + ".status")
-
-    canonical = path_for(result_identity(site) or record_identity(site))
-    legacy = path_for(site.netloc.lower() + site.path.rstrip("/"))
-    if canonical != legacy and legacy.exists() and not canonical.exists():
-        return legacy
-    return canonical
-
-
-def same_event(page, url):
+# sessions
+def login_dir(url):
     return (
-        len(page.context.pages) == 1
-        and result_identity(urlsplit(url)) == record_identity(urlsplit(url))
-        and receipt_matches(url, page.url)
-        and record_identity(urlsplit(page.url)) == record_identity(urlsplit(url))
+        access_dir().parent
+        / "browser"
+        / hashlib.sha256(origin(url).encode()).hexdigest()
     )
 
 
-def cancellation(page, url, path, fallback="未提交"):
-    # A participant can finish on the official site while the assistant waits.
-    status = matched_receipt(page, url, wait_for_result=True)
-    if status and status != "报名关闭":
-        save_result(path, status)
-        return status
-    return fallback
+def forget_login(url):
+    import shutil
+
+    folder = login_dir(url)
+    if not folder.exists():
+        return "没有该网站的专用浏览器资料"
+    access_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+    with site_lock(site_key(url)):
+        shutil.rmtree(folder)
+    return "已清除该网站的专用浏览器资料，未联网"
 
 
+@contextmanager
+def login_session(chromium, flags, url, remember, private):
+    directory = login_dir(url)
+    if private or not (remember or (directory / ".consent").is_file()):
+        yield None
+        return
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if remember:
+        (directory / ".consent").touch(mode=0o600)
+    # Never attach to the user's everyday Chrome or export browser credentials.
+    options = {
+        "offline": True,
+        "headless": False,
+        "args": flags,
+        "service_workers": "block",
+        "accept_downloads": False,
+    }
+    from playwright.sync_api import Error
+
+    try:
+        ctx = chromium.launch_persistent_context(
+            str(directory), channel="chrome", **options
+        )
+    except Error:
+        ctx = chromium.launch_persistent_context(str(directory), **options)
+    try:
+        if len(ctx.pages) != 1 or ctx.pages[0].url != "about:blank":
+            raise AccessStopped("专用浏览器未打开空白页，已停止。")
+        yield ctx
+    finally:
+        ctx.close()
+
+
+# submission
 def review(form, btn, page):
     if (
         btn is None
@@ -1528,73 +2036,7 @@ def submit_once(page, form, btn, expected, path):
     return "结果待核实"
 
 
-def scoped_answers(old, event):
-    # Existing business answers are for cross-border commerce only.
-    if re.search(r"跨境|出海电商|cross[- ]border", event, re.IGNORECASE):
-        return old
-    return {k: v for k, v in old.items() if k not in BUSINESS}
-
-
-def local_status(path):
-    if not path.exists():
-        return "本机无提交记录，不能据此判断官网状态"
-    state = path.read_text(encoding="utf8").strip()
-    return state if state in STATUS else "结果待核实"
-
-
-def login_dir(url):
-    return (
-        access_dir().parent
-        / "browser"
-        / hashlib.sha256(origin(url).encode()).hexdigest()
-    )
-
-
-def forget_login(url):
-    import shutil
-
-    folder = login_dir(url)
-    if not folder.exists():
-        return "没有该网站的专用浏览器资料"
-    access_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
-    with site_lock(site_key(url)):
-        shutil.rmtree(folder)
-    return "已清除该网站的专用浏览器资料，未联网"
-
-
-@contextmanager
-def login_session(chromium, flags, url, remember, private):
-    directory = login_dir(url)
-    if private or not (remember or (directory / ".consent").is_file()):
-        yield None
-        return
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if remember:
-        (directory / ".consent").touch(mode=0o600)
-    # Never attach to the user's everyday Chrome or export browser credentials.
-    options = {
-        "offline": True,
-        "headless": False,
-        "args": flags,
-        "service_workers": "block",
-        "accept_downloads": False,
-    }
-    from playwright.sync_api import Error
-
-    try:
-        ctx = chromium.launch_persistent_context(
-            str(directory), channel="chrome", **options
-        )
-    except Error:
-        ctx = chromium.launch_persistent_context(str(directory), **options)
-    try:
-        if len(ctx.pages) != 1 or ctx.pages[0].url != "about:blank":
-            raise AccessStopped("专用浏览器未打开空白页，已停止。")
-        yield ctx
-    finally:
-        ctx.close()
-
-
+# workflow
 def run(browser, mode, url, event, occurrence="", chat=False, session=None):
     if mode in ("profile", "forget"):
         ui = browser.new_context(offline=True).new_page()
@@ -1860,24 +2302,6 @@ def visit_event(browser, mode, url, event, path, chat, visit, ctx=None):
     return report_result(ui, page, state, path, origin(target))
 
 
-def save_result(path, state):
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not path.exists() or path.read_text(encoding="utf8") in {
-        "结果待核实",
-        SUBMITTED,
-        "待审核",
-        "候补",
-        "",
-    }:
-        if (
-            state == SUBMITTED
-            and path.exists()
-            and local_status(path) in {"待审核", "候补"}
-        ):
-            return
-        path.write_text(state, encoding="utf8")
-
-
 def report_result(ui, page, state, path, target_site):
     if (
         not page.is_closed()
@@ -1916,6 +2340,7 @@ def manual_check(ui, page, path, target, state):
     return state
 
 
+# cli
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -1928,10 +2353,12 @@ def main():
             "pause",
             "resume",
             "status",
+            "link",
             "verify",
             "forget-login",
         ],
     )
+    parser.add_argument("--source-url", action="append", default=[])
     parser.add_argument("--url", default="")
     parser.add_argument("--event", default="")
     parser.add_argument("--date", default="")
@@ -1958,7 +2385,7 @@ def main():
     if args.mode in {"inspect", "register", "verify"} and not args.selected:
         print("请先让用户选定单场活动，未联网。")
         return
-    if args.mode in {"verify", "status", "register"}:
+    if args.mode in {"verify", "status", "register", "link"}:
         from datetime import date
 
         try:
@@ -1969,7 +2396,25 @@ def main():
             args.date = date.fromisoformat(args.date).isoformat()
         except ValueError:
             parser.error("需要活动名和未过期的日期 YYYY-MM-DD")
-        record = record_path(args.url, args.date)
+        if args.mode == "link" and not args.source_url:
+            parser.error("需要已核实的来源链接")
+        try:
+            if args.source_url and args.mode in {"register", "link"}:
+                access_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+                with site_lock("registration-index"):
+                    associate(
+                        args.url,
+                        args.source_url,
+                        args.date,
+                        historical=args.mode == "link",
+                    )
+            record = record_path(args.url, args.date)
+        except (OSError, ValueError, AccessStopped):
+            print("无法安全关联，检查链接、现有记录和本地索引。未继续报名。")
+            return
+        if args.mode == "link":
+            print("本机已关联 · " + local_status(record))
+            return
         if args.mode == "status" or (args.mode == "verify" and not record.exists()):
             print(local_status(record))
             return

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 helper = runpy.run_path(
-    str(Path(__file__).resolve().parents[1] / "skill-install/signup.py")
+    str(Path(__file__).with_name("signup_standalone.py"))
 )
 ask = helper["conversation"]
 SITE = "https://signup.example.test"

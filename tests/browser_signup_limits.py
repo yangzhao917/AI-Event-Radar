@@ -9,7 +9,7 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 
 spec = importlib.util.spec_from_file_location(
-    "signup", Path(__file__).resolve().parents[1] / "skill-install/signup.py"
+    "signup", Path(__file__).with_name("signup_standalone.py")
 )
 helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)

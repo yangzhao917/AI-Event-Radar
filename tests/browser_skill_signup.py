@@ -1,5 +1,6 @@
 """Exercise the shipped helper in Chrome. All network requests are intercepted."""
 
+import runpy
 import types
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ source = (
     .split("# radar-signup-start\n")[1]
     .split("# radar-signup-end")[0]
 )
-assert source == (ROOT / "signup.py").read_text()
+assert source == runpy.run_path(str(ROOT / "bundle.py"))["bundle"]()
 exec(compile(source, "signup.py", "exec"), helper.__dict__)  # noqa: S102 - exercise the embedded local release
 URL = "https://signup.example.test/events/123"
 FORM = """<form method=post action="/register"><h1>免费报名</h1>
