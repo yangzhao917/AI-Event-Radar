@@ -9,7 +9,8 @@ let period = "today",
   sequence = 0;
 function reset() {
   sequence++;
-  $("#dashboard").hidden = $("#logout").hidden = true;
+  $("#dashboard").hidden = $("#userPanel").hidden = true;
+  $("#adminNav").hidden = $("#logout").hidden = true;
   for (const id of [
     "registrationList",
     "registrationPage",
@@ -39,7 +40,8 @@ function reset() {
     $("#" + id).replaceChildren();
   $("#login").hidden = false;
   registrationRequest++;
-  $("#registrationList").closest("details").open = false;
+  registrationOffset = 0;
+  $("#registrationPage").parentElement.hidden = true;
 }
 async function api(name, body) {
   const response = await fetch(
@@ -84,8 +86,10 @@ async function registrations(offset) {
   const data = await api("registrations?offset=" + offset);
   if (token !== registrationRequest) return;
   registrationOffset = data.offset;
-  $("#registrationCount").textContent =
-    "累计注册 " + format(data.total) + " 人 · 今日新增 " + format(data.today) + " 人";
+  cards("#registrationCount", [
+    ["累计注册", data.total],
+    ["今日新增", data.today],
+  ]);
   table("#registrationList", ["注册时间（北京时间）", "手机尾号", "账号类型"],
     data.items.map((item) => [item.registered, item.suffix, item.role === "admin" ? "管理员" : "普通用户"]));
   $("#registrationPage").textContent = "第 " + (offset / 20 + 1) + " 页";
@@ -264,8 +268,6 @@ async function load() {
   const token = ++sequence;
   const d = await api("stats?period=" + period);
   if (token !== sequence) return;
-  $("#login").hidden = true;
-  $("#dashboard").hidden = $("#logout").hidden = false;
   $("#stamp").textContent = d.start + " 至 " + d.end + " · 北京时间";
   document
     .querySelectorAll(".periods button")
@@ -362,13 +364,30 @@ document.querySelectorAll(".periods button").forEach(
       await load();
     })),
 );
-async function reload() {
-  await Promise.all([load(), registrations(0)]);
+const links = document.querySelectorAll("#adminNav a");
+function showSection() {
+  const users = location.hash === "#users";
+  $("#dashboard").hidden = users;
+  $("#userPanel").hidden = !users;
+  for (const link of links) {
+    const active = link.hash === (users ? "#users" : "#stats");
+    link.classList.toggle("du-tab-active", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  return users ? registrations(registrationOffset) : load();
 }
-$("#reload").onclick = run(reload);
+$("#reload").onclick = run(load);
+$("#reloadUsers").onclick = run(() => registrations(registrationOffset));
+window.addEventListener("hashchange", run(async () => {
+  if (!$("#adminNav").hidden) await showSection();
+}));
 const checkSession = run(async () => {
-  if (!(await api("session")).authenticated) reset();
-  else if ($("#dashboard").hidden) await reload();
+  if (!(await api("session")).authenticated) return reset();
+  if (!$("#adminNav").hidden) return;
+  $("#login").hidden = true;
+  $("#adminNav").hidden = $("#logout").hidden = false;
+  await showSection();
 });
 window.addEventListener("pageshow", checkSession);
 window.addEventListener("storage", (event) => {
