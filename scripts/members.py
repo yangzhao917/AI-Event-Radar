@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS member_sessions (
     id text PRIMARY KEY, account text NOT NULL REFERENCES radar_accounts(id),
     suffix text NOT NULL, expires timestamp NOT NULL
 );
+ALTER TABLE member_sessions ADD COLUMN IF NOT EXISTS last_import text;
 """
 
 
@@ -236,7 +237,7 @@ def register(app, storage):
 
     def read_session(db, lock=False):
         return db.execute(
-            "SELECT account, suffix FROM member_sessions WHERE id=%s AND expires>%s"
+            "SELECT account, suffix, last_import FROM member_sessions WHERE id=%s AND expires>%s"
             + (" FOR UPDATE" if lock else ""),
             (session_id(), now()),
         ).fetchone()
@@ -261,6 +262,15 @@ def register(app, storage):
         ).fetchone()["bookmarks"]
         if change:
             add = request.json.get("add", [])
+            import_id = request.json.get("importId")
+            local = request.json.get("local", [])
+            if import_id is not None and not (
+                isinstance(import_id, str)
+                and re.fullmatch("[0-9a-f-]{36}", import_id)
+                and isinstance(local, list)
+                and local
+            ):
+                return jsonify(error="本机收藏格式无效。"), 400
             remove = request.json.get("remove", [])
             if (
                 not isinstance(add, list)
@@ -269,6 +279,11 @@ def register(app, storage):
             ):
                 return jsonify(error="收藏格式无效，请刷新后重试。"), 400
             try:
+                # The session row is locked. A concurrent edit can finish the
+                # import first, and a lost response must not resurrect removals.
+                importing = import_id and import_id != session["last_import"]
+                if importing:
+                    rows = merge(rows, [snapshot(item) for item in local], set())
                 rows = merge(rows, [snapshot(item) for item in add], set(remove))
                 encoded = json.dumps(rows, ensure_ascii=False, allow_nan=False)
                 if "\\u0000" in encoded or len(encoded.encode()) > 12 * 1024 * 1024:
@@ -277,11 +292,17 @@ def register(app, storage):
                 return jsonify(
                     error="收藏内容无效或过多，未能同步。请检查后重试。"
                 ), 400
-            db.execute(
-                "UPDATE radar_accounts SET bookmarks=%s::jsonb,revision=revision+1 WHERE id=%s",
-                (encoded, account),
-            )
-            version = f"{scope}.{role}.{revision + 1}"
+            if importing:
+                db.execute(
+                    "UPDATE member_sessions SET last_import=%s WHERE id=%s",
+                    (import_id, token_id),
+                )
+            if importing or add or remove:
+                db.execute(
+                    "UPDATE radar_accounts SET bookmarks=%s::jsonb,revision=revision+1 WHERE id=%s",
+                    (encoded, account),
+                )
+                version = f"{scope}.{role}.{revision + 1}"
         return jsonify(
             authenticated=True,
             role=role,
@@ -289,10 +310,22 @@ def register(app, storage):
             scope=scope,
             version=version,
             items=rows,
+            importId=import_id if change else None,
         )
 
     def login_response(db, account, suffix, token, lifetime):
-        response = payload(db, dict(account=account, suffix=suffix), digest(token))
+        if request.json.get("deferFavorites") is True:
+            role = db.execute(
+                "SELECT role FROM radar_accounts WHERE id=%s", (account,)
+            ).fetchone()["role"]
+            response = jsonify(
+                authenticated=True,
+                role=role,
+                suffix=suffix,
+                scope=fingerprint("session", digest(token)),
+            )
+        else:
+            response = payload(db, dict(account=account, suffix=suffix), digest(token))
         response.set_cookie(
             COOKIE, token, secure=True, httponly=True, samesite="Lax", max_age=lifetime
         )
@@ -376,7 +409,7 @@ def register(app, storage):
             )
             token = token or secrets.token_urlsafe(32)
             db.execute(
-                "INSERT INTO member_sessions VALUES (%s,%s,%s,%s)",
+                "INSERT INTO member_sessions(id,account,suffix,expires) VALUES (%s,%s,%s,%s)",
                 (digest(token), account, phone[-4:], stamp + LIFETIME),
             )
             return login_response(db, account, phone[-4:], token, LIFETIME)

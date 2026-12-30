@@ -1,5 +1,85 @@
 "use strict";
 
+// Only the guest list and a session-bound import reference survive navigation.
+const bookmarkImports = (() => {
+  const marker = "radarBookmarkImport";
+  const key = "radarSaved";
+  let current;
+  function guest() {
+    try {
+      return new Map(JSON.parse(localStorage.getItem(key) || "[]"));
+    } catch {
+      return new Map();
+    }
+  }
+  function job(scope) {
+    try {
+      const data = JSON.parse(localStorage.getItem(marker));
+      return data?.scope && (!scope || scope === data.scope) ? data : null;
+    } catch {
+      return null;
+    }
+  }
+  function begin(scope) {
+    if (!guest().size || job(scope)) return;
+    localStorage.setItem(marker, JSON.stringify({ scope, importId: crypto.randomUUID() }));
+  }
+  function batch(scope) {
+    const pending = job(scope);
+    if (!pending) return null;
+    const local = [...guest().values()];
+    return local.length ? { ...pending, local } : null;
+  }
+  function finish(data, sent) {
+    if (!sent || data.importId !== sent.importId ||
+        job(sent.scope)?.importId !== sent.importId) return;
+    const remaining = guest();
+    for (const row of sent.local) {
+      if (JSON.stringify(remaining.get(row.url)) === JSON.stringify(row))
+        remaining.delete(row.url);
+    }
+    if (remaining.size) localStorage.setItem(key, JSON.stringify([...remaining]));
+    else localStorage.removeItem(key);
+    localStorage.removeItem(marker);
+    localStorage.setItem("radarBookmarksChanged", crypto.randomUUID());
+  }
+  async function upload(pending) {
+    for (const delay of [0, 1000, 3000, 8000]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      const sent = batch(pending.scope);
+      if (sent?.importId !== pending.importId) return;
+      try {
+        const response = await fetch("/api/member/favorites", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(sent),
+          signal: AbortSignal.timeout(15000),
+        });
+        if ([400, 401, 409, 413].includes(response.status)) break;
+        if (!response.ok) continue;
+        const result = await response.json();
+        if (result.importId !== sent.importId) break;
+        finish(result, sent);
+        return result;
+      } catch {
+        // A lost response is safe to retry with the same import ID.
+      }
+    }
+    throw Error("本机收藏已保留，可在「我的账号」重试合并。");
+  }
+  function resume(scope) {
+    const pending = job(scope);
+    if (!pending) return;
+    if (current?.id === pending.importId) return current.task;
+    const task = upload(pending).finally(() => {
+      if (current?.task === task) current = null;
+    });
+    current = { id: pending.importId, task };
+    return task;
+  }
+  return { guest, begin, batch, finish, resume, job };
+})();
+
 // Cloud bookmarks stay in memory. Only anonymous bookmarks live in localStorage.
 function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
   const field = (id) => document.getElementById(id);
@@ -18,13 +98,8 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
     cloud = new Map(),
     pending = Promise.resolve();
   let hintTimer, countdown;
-  function guest() {
-    try {
-      return new Map(JSON.parse(localStorage.getItem(key) || "[]"));
-    } catch {
-      return new Map();
-    }
-  }
+  const { guest } = bookmarkImports;
+  let importing;
   const items = () => (member ? cloud : guest());
 
   function run(fn) {
@@ -49,6 +124,12 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
   function apply(data) {
     member = data.authenticated ? data : null;
     cloud = new Map((member?.items || []).map((item) => [item.url, item]));
+    if (member && bookmarkImports.job(member.scope)) {
+      const existing = new Map(cloud);
+      for (const [url, row] of guest()) {
+        if (!matches(row, existing)) cloud.set(url, row);
+      }
+    }
     button.hidden = data.enabled === false;
     field("memberLabel").textContent = member ? "我的账号" : "登录";
     button.title = member ? "查看账号与收藏同步" : "手机号登录，同步收藏";
@@ -57,17 +138,22 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
     field("memberProfile").hidden = !member;
     field("memberTitle").textContent = member ? "我的账号" : "手机号登录";
     field("memberSummary").textContent = member
-      ? "手机尾号 " + member.suffix + " · 已同步 " + cloud.size + " 场活动"
+      ? "手机尾号 " + member.suffix + " · " +
+        (member.items ? cloud.size + " 场收藏" : "正在同步收藏…")
       : "";
     updateMergeNotice();
+    if (member) {
+      field("savedLogin").hidden = true;
+      field("intro").hidden = true;
+    }
     hint.hidden = true;
   }
-  async function sync() {
+  async function sync(resume = true) {
     const result = await api(
       "member/session",
       null,
       AbortSignal.timeout(5000),
-      member ? { "X-Favorites-Version": member.version } : {},
+      member?.version ? { "X-Favorites-Version": member.version } : {},
     );
     if (
       result.unchanged ||
@@ -79,6 +165,7 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
       return;
     const changed = member || result.authenticated;
     apply(result);
+    if (member && resume) resumeImport();
     if (changed) await redraw();
   }
   function refresh() {
@@ -87,42 +174,50 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
       else button.hidden = false;
     });
   }
-  async function mergeGuest() {
-    const local = guest();
-    if (!local.size) return;
-    const result = await api("member/favorites", {
-      scope: member.scope,
-      add: [...local.values()],
-    });
-    const remaining = guest();
-    for (const [url, row] of local) {
-      if (JSON.stringify(remaining.get(url)) === JSON.stringify(row))
-        remaining.delete(url);
-    }
-    if (remaining.size)
-      localStorage.setItem(key, JSON.stringify([...remaining]));
-    else localStorage.removeItem(key);
-    apply(result);
-  }
-  async function finishLogin() {
+  async function resumeImport() {
+    const scope = member.scope;
+    if (importing === scope) return;
+    const task = bookmarkImports.resume(scope);
+    if (!task && member.items) return;
+    importing = scope;
+    updateMergeNotice();
     try {
-      await mergeGuest();
-      dialog.close();
-      if (fromAdmin && member.role === "admin") location.replace("/admin");
-      else if (fromAdmin) notify("已同步收藏。当前账号没有管理权限。");
-      else notify(cloud.size ? "已同步 " + cloud.size + " 场收藏。" : "已登录");
+      // Do not place the network wait on the queue used by bookmark clicks.
+      const result = await (task || api("member/session", null, AbortSignal.timeout(10000)));
+      await run(async () => {
+        if (member?.scope !== scope) return;
+        if (!result || result.scope !== scope || member.version) {
+          // A click or another tab may already have applied a newer revision.
+          await sync(false);
+          return;
+        }
+        apply(result);
+        await redraw();
+      });
     } catch (error) {
-      feedback.textContent =
-        "本机收藏未合并。" + errorMessage(error);
-      field("retryMerge").hidden = false;
+      if (member?.scope === scope) {
+        notify(task ? errorMessage(error) : "收藏同步中断，请检查网络。");
+        if (!member.items) run(() => sync(false)).catch(() => {});
+      }
     } finally {
-      announce();
-      await redraw();
+      if (importing === scope) importing = null;
+      updateMergeNotice();
     }
+  }
+  function finishLogin() {
+    dialog.close();
+    form.reset();
+    announce();
+    if (fromAdmin && member.role === "admin") {
+      location.replace("/admin");
+      return;
+    }
+    if (fromAdmin) notify("当前账号没有管理权限。");
+    resumeImport();
   }
   function updateMergeNotice() {
     const count = guest().size;
-    field("retryMerge").hidden = !member || !count;
+    field("retryMerge").hidden = !member || !count || importing === member.scope;
     const notice = field("mergeNotice");
     notice.hidden = !!member || !count;
     notice.textContent = notice.hidden ? "" : "将合并本机的 " + count + " 场收藏";
@@ -189,6 +284,7 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
       phone: phone.value,
       code: code.value,
       attempt: loginAttempt,
+      deferFavorites: true,
     };
     submit(field("memberSubmit"), async () => {
       let result;
@@ -204,18 +300,25 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
           result = await api("member/login", credentials);
         } catch (retryError) {
           if (retryError instanceof TypeError || retryError instanceof SyntaxError)
-            throw Error("网络中断，请保持此窗口打开，恢复连接后再次点击「登录并同步」。");
+            throw Error("网络中断，请保持此窗口打开，恢复连接后再次点击「登录」。");
           throw retryError;
         }
       }
       loginAttempt = null;
+      try {
+        bookmarkImports.begin(result.scope);
+      } catch {
+        notify("本机收藏已保留，请在「我的账号」重试合并。");
+      }
       apply(result);
-      form.reset();
-      await finishLogin();
+      finishLogin();
     });
   };
   field("retryMerge").onclick = (event) =>
-    submit(event.currentTarget, finishLogin);
+    submit(event.currentTarget, () => {
+      bookmarkImports.begin(member.scope);
+      resumeImport();
+    });
   field("memberLogout").onclick = (event) =>
     submit(event.currentTarget, async () => {
       apply(await api("member/logout", { scope: member.scope }));
@@ -231,13 +334,18 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
       if (scope !== member?.scope) throw Error("账号已切换，请重新操作。");
       if (member) {
         try {
-          apply(
-            await api("member/favorites", {
-              scope,
-              ...(saved ? { remove: sourceUrls(row) } : { add: [row] }),
-            }),
-          );
+          const pendingLogin = !member.items;
+          const sent = saved && bookmarkImports.job(scope) && matches(row, guest())
+            ? bookmarkImports.batch(scope) : null;
+          const result = await api("member/favorites", {
+            ...sent,
+            scope,
+            ...(saved ? { remove: sourceUrls(row) } : { add: [row] }),
+          });
+          bookmarkImports.finish(result, sent);
+          apply(result);
           announce();
+          if (pendingLogin) await redraw();
         } catch (error) {
           await sync();
           throw error;
@@ -277,6 +385,12 @@ function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
     if (dialog.open && (event.key === key || event.key === null)) updateMergeNotice();
     if (!member && (event.key === key || event.key === null))
       run(redraw).catch(() => {});
+  });
+  window.addEventListener("online", () => {
+    if (member) {
+      resumeImport();
+      refresh();
+    }
   });
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) refresh();

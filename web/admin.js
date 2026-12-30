@@ -409,6 +409,12 @@ const checkSession = run(async () => {
   if (!$("#adminNav").hidden) return;
   $("#login").hidden = true;
   $("#adminNav").hidden = $("#logout").hidden = false;
+  bookmarkImports.resume()?.catch(() => {
+    if (!$("#adminNav").hidden) {
+      $("#notice").textContent = "本机收藏已保留，可返回前台重试合并。";
+      $("#notice").hidden = false;
+    }
+  });
   await showSection();
 });
 window.addEventListener("pageshow", checkSession);

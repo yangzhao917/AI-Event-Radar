@@ -98,6 +98,7 @@ let state,
 const keyword = $(".results input[type=search]"),
   sort = $("select"),
   thread = $("#thread");
+const bookmarkButtons = new WeakMap();
 const bookmarks = memberBookmarks({
   api, notify, sourceUrls, errorMessage,
   redraw: async () => {
@@ -108,7 +109,12 @@ const bookmarks = memberBookmarks({
       $("output").textContent = "";
       state.items = [];
       await load();
-    } else if (tab === "discover") await render();
+    } else if (tab === "discover") {
+      // Keep pagination, scroll position and expanded details intact.
+      const saved = bookmarks.items();
+      for (const button of document.querySelectorAll("#rows .mark"))
+        bookmarkButtons.get(button)?.(saved);
+    }
   },
 });
 const favorites = bookmarks.items;
@@ -851,6 +857,7 @@ function eventCard(item, saved) {
     mark.setAttribute("aria-label", mark.title);
   }
   updateMark(saved);
+  bookmarkButtons.set(mark, updateMark);
   mark.append(icon("bookmark"));
   mark.onclick = guard(async () => {
     mark.disabled = true;

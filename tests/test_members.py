@@ -159,6 +159,36 @@ class AccountTests(TestCase):
         self.assertFalse(self.get(self.a, "admin/session").json["authenticated"])
         self.assertEqual(self.get(self.a, "admin/registrations").status_code, 401)
 
+    def test_deferred_login_and_retry_after_concurrent_removal(self):
+        self.post(self.a, "member/send", phone=USER)
+        response = self.post(
+            self.a,
+            "member/login",
+            phone=USER,
+            code=self.sms.call_args.args[1],
+            deferFavorites=True,
+        )
+        self.assertNotIn("items", response.json)
+        scope = response.json["scope"]
+        self.assertEqual(self.get(self.a).json["scope"], scope)
+        item = dict(url="https://example.org/saved", tags={})
+        other = dict(url="https://example.org/new", tags={})
+        job = dict(scope=scope, importId=str(uuid.uuid4()), local=[item])
+        self.assertEqual(self.post(self.b, "member/favorites", **job).status_code, 401)
+        self.login(self.b, OTHER)
+        self.assertEqual(self.post(self.b, "member/favorites", **job).status_code, 409)
+        self.assertEqual(self.get(self.b).json["items"], [])
+        self.assertEqual(
+            self.post(self.a, "member/favorites", **job).json["importId"],
+            job["importId"],
+        )
+        edit = self.post(
+            self.a, "member/favorites", **job, remove=[item["url"]], add=[other]
+        ).json
+        retry = self.post(self.a, "member/favorites", **job).json
+        self.assertEqual(edit["version"], retry["version"])
+        self.assertEqual([x["url"] for x in retry["items"]], [other["url"]])
+
     def test_lost_login_response_recovers_only_original_session(self):
         self.post(self.a, "member/send", phone=USER)
         body = dict(
