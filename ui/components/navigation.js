@@ -14,6 +14,7 @@ export function placeSiteInfo() {
 
 export function bindNavigation() {
   const menu = $("#siteMenu");
+  $("#privacyButton").onclick = () => $("#privacyDialog").showModal();
   $("#siteMenuButton").onclick = () => menu.showModal();
   compact.addEventListener("change", () => {
     menu.close();

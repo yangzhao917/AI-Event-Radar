@@ -126,7 +126,7 @@
   }
 
   // ui/components/member.js
-  function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage }) {
+  function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage, onAdminChange }) {
     const field = (id) => document.getElementById(id);
     const dialog = field("memberDialog");
     const form = field("memberLogin");
@@ -150,7 +150,10 @@
       }
     }
     function apply(data) {
+      const wasAdmin = account.member?.role === "admin";
       account.apply(data);
+      const admin = account.member?.role === "admin";
+      if (wasAdmin !== admin) onAdminChange(admin);
       button.hidden = data.enabled === false;
       field("memberLabel").classList.toggle("max-[410px]:sr-only", !!account.member);
       field("memberLabel").textContent = account.member ? "我的账号" : "登录";

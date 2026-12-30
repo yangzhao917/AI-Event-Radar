@@ -164,6 +164,8 @@ class ServiceTests(unittest.TestCase):
         with client.get("/") as response:
             self.assertEqual(response.status_code, 200)
         self.assertNotIn(b"demo-test", client.get("/api/state").data)
+        for query in ("view=health", "view=history", "run=7", "offset=1", "view=history&offset=5"):
+            self.assertEqual(client.get("/api/state?" + query).status_code, 401)
         body = dict(enabled=True, at="09:30")
         self.assertEqual(client.post("/api/timer", json=body).status_code, 403)
         headers = {"X-Radar-Key": "demo-test"}

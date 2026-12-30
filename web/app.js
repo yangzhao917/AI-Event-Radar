@@ -67,6 +67,7 @@
   }
   function bindNavigation() {
     const menu = $("#siteMenu");
+    $("#privacyButton").onclick = () => $("#privacyDialog").showModal();
     $("#siteMenuButton").onclick = () => menu.showModal();
     compact.addEventListener("change", () => {
       menu.close();
@@ -157,6 +158,8 @@
     if (res.status === 413) throw Error("内容过长，请缩短后重试。");
     if (path === "refresh" && res.status === 409) throw Error("活动正在更新，完成后会自动刷新页面。");
     if (path === "chat" && res.status === 503) throw Error("AI 搜索暂不可用，请用关键词或筛选。");
+    if (res.status === 401 && path.startsWith("state?"))
+      throw Object.assign(Error("请使用管理员账号登录。"), { status: 401 });
     if (!res.ok)
       throw Error(
         value.error || {
@@ -1101,7 +1104,18 @@
     saveSearchState(keyword.value, sort.value);
   }
   var bookmarkButtons = /* @__PURE__ */ new WeakMap();
+  function restrictedView(tab = browse.tab, snapshot = browse.snapshot) {
+    return tab === "history" || tab === "health" || snapshot !== null;
+  }
+  var admin = false;
+  function setAdmin(enabled) {
+    admin = enabled;
+    $("nav").classList.toggle("with-admin", admin);
+    for (const tab of document.querySelectorAll("[data-admin-only]")) tab.hidden = !admin;
+    if (!admin && restrictedView()) guard(() => navigate("discover"))();
+  }
   var bookmarks = memberBookmarks({
+    onAdminChange: setAdmin,
     api,
     notify,
     sourceUrls,
@@ -1346,10 +1360,11 @@
   function loading() {
     highlight();
     $("#browse").hidden = $("#history").hidden = $("#health").hidden = true;
-    $("#loading").textContent = browse.snapshot ? "正在加载活动…" : "正在加载" + $("nav .active").textContent.trim() + "…";
+    $("#loading").textContent = !admin && restrictedView() ? "正在加载活动…" : browse.snapshot ? "正在加载活动…" : "正在加载" + $("nav .active").textContent.trim() + "…";
     $("#loading").hidden = false;
   }
   async function load() {
+    if (restrictedView() && !admin) return navigate("discover");
     pageRequest?.abort();
     const request = pageRequest = new AbortController();
     const view = browse.tab === "saved" && favorites().size ? "bookmarks" : browse.tab;
@@ -1359,6 +1374,10 @@
       data = await api(path, null, request.signal);
     } catch (e) {
       if (request.signal.aborted) return;
+      if (e.status === 401 && restrictedView()) {
+        setAdmin(false);
+        return;
+      }
       $("#loading").hidden = true;
       throw e;
     }
@@ -1377,18 +1396,11 @@
     $("#browse").hidden = browse.tab === "history" || browse.tab === "health";
     $("#health").hidden = browse.tab !== "health";
     placeSiteInfo();
-    const stale = browse.data.health.filter((p) => p.stale).length;
-    const failed = browse.data.health.filter((p) => p.error).length;
-    $("#freshness").hidden = !!browse.snapshot || browse.tab !== "discover" || !(failed || browse.data.expired || browse.data.dedup);
+    $("#freshness").hidden = !!browse.snapshot || browse.tab !== "discover" || !browse.data.dedup;
     $("#freshness").textContent = [
-      browse.data.dedup ? "全站进行中 " + browse.data.liveCount + " 场" : "",
-      failed ? failed + " 个页面更新失败" : "",
-      stale ? stale + " 个页面显示上次结果" : "",
-      browse.data.expired ? "近 30 天已结束 " + browse.data.expired + " 场" : ""
-    ].filter(Boolean).join(" · ") + "　";
-    const check = node("button", "查看来源", "du-btn-link du-btn-xs");
-    check.onclick = guard(() => navigate("health"));
-    $("#freshness").append(check);
+      "全站进行中 " + browse.data.liveCount + " 场",
+      "近 30 天已结束 " + browse.data.expired + " 场"
+    ].join(" · ");
     $("#listTitle").textContent = browse.tab === "saved" ? "我的收藏" : browse.snapshot ? "当时收录" : "活动列表";
     const run = browse.data.history.find((r) => r.id === browse.data.active) || {
       checked: browse.data.activeChecked
@@ -1431,6 +1443,7 @@
       notify("未获取到活动，已显示上次结果。");
   }
   async function navigate(target, id = null) {
+    if (!admin && restrictedView(target, id)) return;
     if (browse.data && target === browse.tab && id === browse.snapshot) return;
     stopSearch();
     browse.data = null;
@@ -1522,16 +1535,16 @@
   };
   $("#timer").onclick = guard(async () => {
     if (!browse.data) return;
-    const admin = browse.data.local || (await api("admin/session")).authenticated;
+    const admin2 = browse.data.local || (await api("admin/session")).authenticated;
     $("#enabled").checked = browse.data.timer.enabled;
     $("#at").value = browse.data.timer.at;
     const minutes = browse.data.timer.interval_minutes || 0;
     $("#interval").value = String(minutes);
     $("#interval").onchange();
-    $("#enabled").disabled = $("#at").disabled = $("#interval").disabled = !admin;
+    $("#enabled").disabled = $("#at").disabled = $("#interval").disabled = !admin2;
     const frequency = minutes ? "每 " + minutes + " 分钟更新一次" : "每天 " + browse.data.timer.at + " 更新";
-    $("#saveTimer").hidden = !admin;
-    $("#timerInfo").textContent = (browse.data.timer.enabled ? frequency : "自动更新已关闭") + (admin ? "" : " · 仅管理员可修改");
+    $("#saveTimer").hidden = !admin2;
+    $("#timerInfo").textContent = (browse.data.timer.enabled ? frequency : "自动更新已关闭") + (admin2 ? "" : " · 仅管理员可修改");
     $("dialog").showModal();
   });
   $("#close").onclick = () => $("dialog").close();
@@ -1651,6 +1664,7 @@
   bindDateButtons(updateFilters);
   loading();
   var session = bookmarks.start();
-  if (browse.tab === "saved" || location.hash === "#admin-login") session.finally(poll);
+  if (restrictedView() || browse.tab === "saved" || location.hash === "#admin-login")
+    session.finally(poll);
   else poll();
 })();

@@ -1,4 +1,4 @@
-"""Redis holds only public, versioned snapshots. POST bodies never go into Redis."""
+"""Versioned snapshots are shared by view, never by user. POST bodies never go into Redis."""
 
 import gzip
 import json
@@ -24,10 +24,12 @@ def pack(data):
 
 
 def views(data):
-    # Only history needs the per-page details of the previous 50 runs.
+    # Public views need only a freshness marker, never channel logs or run details.
     base = {
         **data,
         "items": [],
+        "health": [],
+        "more": False,
         "history": [
             {"id": r["id"], "count": r["count"], "checked": r["checked"]}
             for r in data["history"][:1]
@@ -65,13 +67,13 @@ def views(data):
         knownAreas=data["options"].get("area", []),
     )
     return {
-        "full": data,
+        "full": dict(base, items=rows),
         "discover": discover,
         "saved": base,
         # Resolve old bookmarks across sources without uploading personal URLs.
         "bookmarks": dict(base, items=[r for r in rows if r.get("sources")]),
-        "health": base,
-        "history": dict(base, history=data["history"]),
+        "health": dict(base, health=data.get("health", [])),
+        "history": dict(base, history=data["history"], more=data.get("more", False)),
     }
 
 

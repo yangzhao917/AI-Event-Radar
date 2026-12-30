@@ -2,6 +2,7 @@ import gzip
 
 from flask import abort, jsonify, request
 
+from .. import admin_auth
 from ..conversation import InputTooLong
 
 
@@ -14,13 +15,17 @@ def register(app, radar, planner):
         offset = request.args.get("offset", default=0, type=int)
         if not 0 <= offset <= 10000000:
             abort(400)
-        if offset and run is None and request.args.get("view") == "history":
-            return jsonify(radar.history(offset))
-        if run is not None or offset:
-            return jsonify(radar.state(run, offset))
         view = request.args.get("view", "full")
         if view not in ("full", "discover", "health", "history", "saved", "bookmarks"):
             abort(400)
+        # Check before reading either the shared cache or an individual run.
+        if view in ("health", "history") or run is not None or offset:
+            if not admin_auth.authorized(radar):
+                abort(401)
+            if offset and run is None and view == "history":
+                return jsonify(radar.history(offset))
+            if run is not None or offset:
+                return jsonify(radar.state(run, offset))
         payload, hit = radar.view(view)
         compressed = request.accept_encodings["gzip"] > 0
         response = app.response_class(

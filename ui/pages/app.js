@@ -6,6 +6,7 @@ import {
   navigate,
   saveSearchState,
   refreshSource,
+  restrictedView,
   load,
   reset,
   updateFilters,
@@ -216,7 +217,8 @@ window.addEventListener("hashchange", () => location.reload());
 bindDateButtons(updateFilters);
 loading();
 
-// Only the saved view needs the account before deciding which snapshot to fetch.
+// Load public results immediately. Resolve private views after the session.
 const session = bookmarks.start();
-if (browse.tab === "saved" || location.hash === "#admin-login") session.finally(poll);
+if (restrictedView() || browse.tab === "saved" || location.hash === "#admin-login")
+  session.finally(poll);
 else poll();

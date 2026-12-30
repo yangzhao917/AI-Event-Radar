@@ -36,6 +36,18 @@ class RadarViews(unittest.TestCase):
         self.assertEqual(42, len(parts["full"]["items"]))
         self.assertIn("coverage", parts["history"]["history"][0])
 
+    def test_operations_are_separate_from_public_views(self):
+        self.data.update(health=[{"error": "private error"}], more=True)
+        self.data["history"].append(dict(id=6, count=0, checked="old", coverage=[]))
+        parts = views(self.data)
+        for name in ("discover", "saved", "bookmarks", "full"):
+            self.assertEqual(parts[name]["health"], [])
+            self.assertFalse(parts[name]["more"])
+            self.assertEqual(parts[name]["history"], [dict(id=7, count=42, checked="2030-01-01")])
+        self.assertEqual(parts["health"]["health"], self.data["health"])
+        self.assertEqual(parts["history"]["history"], self.data["history"])
+        self.assertTrue(parts["history"]["more"])
+
     def test_visible_choices_use_whole_snapshot(self):
         self.data["options"] = dict(
             area=["上海", "湖北", "青海", "其他地区", "未标明"],
@@ -200,7 +212,7 @@ class RadarViews(unittest.TestCase):
             self.assertEqual("MISS", cache.get("discover", build, False)[1])
             payload, hit = cache.get("full", build, False)
             self.assertEqual("HIT", hit)
-            self.assertEqual(self.data, json.loads(gzip.decompress(payload)))
+            self.assertEqual(views(self.data)["full"], json.loads(gzip.decompress(payload)))
             build.assert_called_once()
             future = dict(self.data, today="next")
             cache.get("discover", lambda: future, False, minute=3)
@@ -208,7 +220,7 @@ class RadarViews(unittest.TestCase):
             with patch("scripts.radar_cache.time.time", return_value=180):
                 next_payload, hit = cache.get("full", build, False)
                 self.assertEqual(hit, "HIT")
-                self.assertEqual(json.loads(gzip.decompress(next_payload)), future)
+                self.assertEqual(json.loads(gzip.decompress(next_payload)), views(future)["full"])
             build.assert_called_once()
             cache.invalidate()
             self.assertEqual("MISS", cache.get("discover", build, False)[1])

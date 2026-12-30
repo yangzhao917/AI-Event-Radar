@@ -49,7 +49,20 @@ export function saveSearchState() {
 
 const bookmarkButtons = new WeakMap();
 
+export function restrictedView(tab = browse.tab, snapshot = browse.snapshot) {
+  return tab === "history" || tab === "health" || snapshot !== null;
+}
+
+let admin = false;
+function setAdmin(enabled) {
+  admin = enabled;
+  $("nav").classList.toggle("with-admin", admin);
+  for (const tab of document.querySelectorAll("[data-admin-only]")) tab.hidden = !admin;
+  if (!admin && restrictedView()) guard(() => navigate("discover"))();
+}
+
 const bookmarks = memberBookmarks({
+  onAdminChange: setAdmin,
   api,
   notify,
   sourceUrls,
@@ -331,13 +344,17 @@ function highlight() {
 function loading() {
   highlight();
   $("#browse").hidden = $("#history").hidden = $("#health").hidden = true;
-  $("#loading").textContent = browse.snapshot
-    ? "正在加载活动…"
-    : "正在加载" + $("nav .active").textContent.trim() + "…";
+  $("#loading").textContent =
+    !admin && restrictedView()
+      ? "正在加载活动…"
+      : browse.snapshot
+        ? "正在加载活动…"
+        : "正在加载" + $("nav .active").textContent.trim() + "…";
   $("#loading").hidden = false;
 }
 
 async function load() {
+  if (restrictedView() && !admin) return navigate("discover");
   pageRequest?.abort();
   const request = (pageRequest = new AbortController());
   const view = browse.tab === "saved" && favorites().size ? "bookmarks" : browse.tab;
@@ -347,6 +364,10 @@ async function load() {
     data = await api(path, null, request.signal);
   } catch (e) {
     if (request.signal.aborted) return;
+    if (e.status === 401 && restrictedView()) {
+      setAdmin(false);
+      return;
+    }
     $("#loading").hidden = true;
     throw e;
   }
@@ -367,24 +388,11 @@ async function load() {
   $("#browse").hidden = browse.tab === "history" || browse.tab === "health";
   $("#health").hidden = browse.tab !== "health";
   placeSiteInfo();
-  const stale = browse.data.health.filter((p) => p.stale).length;
-  const failed = browse.data.health.filter((p) => p.error).length;
-  $("#freshness").hidden =
-    !!browse.snapshot ||
-    browse.tab !== "discover" ||
-    !(failed || browse.data.expired || browse.data.dedup);
-  $("#freshness").textContent =
-    [
-      browse.data.dedup ? "全站进行中 " + browse.data.liveCount + " 场" : "",
-      failed ? failed + " 个页面更新失败" : "",
-      stale ? stale + " 个页面显示上次结果" : "",
-      browse.data.expired ? "近 30 天已结束 " + browse.data.expired + " 场" : "",
-    ]
-      .filter(Boolean)
-      .join(" · ") + "　";
-  const check = node("button", "查看来源", "du-btn-link du-btn-xs");
-  check.onclick = guard(() => navigate("health"));
-  $("#freshness").append(check);
+  $("#freshness").hidden = !!browse.snapshot || browse.tab !== "discover" || !browse.data.dedup;
+  $("#freshness").textContent = [
+    "全站进行中 " + browse.data.liveCount + " 场",
+    "近 30 天已结束 " + browse.data.expired + " 场",
+  ].join(" · ");
   $("#listTitle").textContent =
     browse.tab === "saved" ? "我的收藏" : browse.snapshot ? "当时收录" : "活动列表";
   const run = browse.data.history.find((r) => r.id === browse.data.active) || {
@@ -439,6 +447,7 @@ async function load() {
 }
 
 async function navigate(target, id = null) {
+  if (!admin && restrictedView(target, id)) return;
   if (browse.data && target === browse.tab && id === browse.snapshot) return;
   stopSearch();
   browse.data = null;

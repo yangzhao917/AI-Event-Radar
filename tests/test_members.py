@@ -118,6 +118,10 @@ class AccountTests(TestCase):
         self.assertEqual(self.get(self.a).json["role"], "user")
         scope = self.login(self.b, ADMIN)
         self.assertTrue(self.get(self.b, "admin/session").json["authenticated"])
+        for path in ("state?view=history", "state?view=health", "state?view=history&offset=1",
+                     "state?offset=1", "state?run=1"):
+            self.assertEqual(self.get(self.a, path).status_code, 401)
+            self.assertEqual(self.get(self.b, path).status_code, 200)
         self.assertEqual(self.get(self.b).json["role"], "admin")
         result = self.get(self.b, "admin/registrations")
         self.assertEqual(result.status_code, 200)
@@ -137,6 +141,7 @@ class AccountTests(TestCase):
             self.get(self.b, "admin/registrations?offset=-1").status_code, 400
         )
         self.db.execute("UPDATE radar_accounts SET role='user'")
+        self.assertEqual(self.get(self.b, "state?view=history").status_code, 401)
         self.assertFalse(self.get(self.b, "admin/session").json["authenticated"])
         self.post(self.b, "member/logout", scope=scope)
         self.assertFalse(self.get(self.b).json["authenticated"])

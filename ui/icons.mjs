@@ -8,6 +8,7 @@ const icons = {
   install: "Download",
   pulse: "Activity",
   calendar: "CalendarDays",
+  shield: "ShieldCheck",
   user: "UserRound",
   bookmark: "Bookmark",
   layers: "Layers",

@@ -79,7 +79,7 @@ Luma 使用 scripts/registrations.py 中配置的 4 个公开主办方日历。�
 
 生产环境使用专用 Redis 实例，PostgreSQL 保存采集数据、历史和复核结果。Ubuntu 上安装 redis-server，将 `deploy/redis-radar.conf` 放到 `/etc/systemd/system/redis-server.service.d/radar.conf`，重新加载 systemd 并重启该专用实例。配置关闭 TCP 和持久化，使用 `/run/redis/radar.sock`，内存上限 48 MB。不要将此配置套用到其他业务共享的 Redis。应用服务通过 SupplementaryGroups=redis 访问套接字。未使用 Redis 的环境应去掉该组和 RADAR_REDIS_SOCKET 配置。
 
-活动发现、历史、渠道监控及收藏各自通过 `/api/state?view=...` 获取当前视图。默认 `/api/state` 继续返回完整数据供 Agent 使用。活动发现首屏显示 16 条，后续查询通过 `POST /api/events` 传入条件和数量。Redis 只保存公开数据，查询正文、管理密钥和个人收藏不写入缓存。响应保持 no-store。缓存跟随单 worker 的采集和复核完成、定时设置变更及分钟切换更新。缓存键写入 75 秒后过期，Redis 不可用时从数据库计算。用响应头 X-Radar-Cache 检查 HIT、MISS 或 BYPASS。
+活动发现、历史、渠道监控及收藏各自通过 `/api/state?view=...` 获取当前视图。默认 `/api/state` 继续返回全部公开活动供 Agent 使用。更新记录、渠道监控、历史分页和按批次查看快照均要求管理员会话。公开视图只保留最新批次摘要。活动发现首屏显示 16 条，后续查询通过 `POST /api/events` 传入条件和数量。Redis 按视图缓存快照，服务端在读取管理视图前检查权限。查询正文、管理密钥和个人收藏不写入缓存。响应保持 no-store。缓存跟随单 worker 的采集和复核完成、定时设置变更及分钟切换更新。缓存键写入 75 秒后过期，Redis 不可用时从数据库计算。用响应头 X-Radar-Cache 检查 HIT、MISS 或 BYPASS。
 
 
 ## 访问统计及短信登录

@@ -6,12 +6,12 @@
     <meta content="width=device-width,initial-scale=1" name="viewport" />
     <link rel="preload" href="/api/state?view=discover" as="fetch" crossorigin="anonymous" />
     <title>AI 活动雷达 · 找沙龙、峰会和竞赛</title>
-    <link href="/radar.svg?v=71e6a6b1096e5e8d" rel="icon" />
-    <link href="/style.css?v=0c64998c8e7becb3" rel="stylesheet" />
+    <link href="/radar.svg?v=6c03ecd886eba365" rel="icon" />
+    <link href="/style.css?v=5dfcbf73662db506" rel="stylesheet" />
     <script defer="" src="/telemetry.js?v=73dfce9e985b21dc"></script>
-    <script defer="" src="/member.js?v=917012b4e72f4a32"></script>
+    <script defer="" src="/member.js?v=fdce5f16f3d61233"></script>
     <script defer="" src="/masonry.js?v=367d6afdfc741fb4"></script>
-    <script defer="" src="/app.js?v=0af0283b36daa649"></script>
+    <script defer="" src="/app.js?v=a41999e3a9de1173"></script>
   </head>
   <body class="min-h-screen bg-base-200 text-sm antialiased">
     <header class="bg-base-100 border-b border-base-300">
@@ -24,11 +24,11 @@
           ><img
             alt=""
             class="size-7 sm:size-8 max-[370px]:hidden"
-            src="/radar.svg?v=71e6a6b1096e5e8d"
+            src="/radar.svg?v=6c03ecd886eba365"
           />AI 活动雷达</a
         >
         <nav
-          class="du-tabs max-[520px]:[&_svg]:hidden max-[370px]:[&_button]:px-1 max-sm:[&_button]:min-h-11 max-sm:gap-0 order-last min-[1150px]:order-none items-center gap-1 w-full min-[1150px]:w-auto justify-between"
+          class="du-tabs max-[520px]:[&.with-admin_svg]:hidden max-[370px]:[&_svg]:hidden max-[370px]:[&_button]:px-1 max-sm:[&_button]:min-h-11 max-sm:gap-0 order-last min-[1150px]:order-none items-center gap-1 w-full min-[1150px]:w-auto justify-center max-[901px]:[&_button]:flex-1"
         >
           <button
             class="active du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
@@ -42,13 +42,13 @@
             <i data-icon="bookmark"></i>我的收藏</button
           ><button
             class="du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
-            data-tab="history"
+            hidden data-admin-only data-tab="history"
           >
             <i data-icon="layers"></i>更新记录
           </button>
           <button
             class="du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
-            data-tab="health"
+            hidden data-admin-only data-tab="health"
           >
             <i data-icon="pulse"></i>活动来源
           </button>
@@ -122,7 +122,7 @@
               fill="none"
               stroke-width="3.8"
             >
-              <use href="/radar.svg?v=71e6a6b1096e5e8d#waves"></use>
+              <use href="/radar.svg?v=6c03ecd886eba365#waves"></use>
             </svg>
           </div>
           <small
@@ -308,13 +308,12 @@
           </section>
         </div>
       </div>
-      <footer id="siteInfo" class="text-xs text-slate-500 text-center leading-6 my-4 [&_a:hover]:text-primary [&_a:hover]:underline">
-        <details>
-          <summary class="cursor-pointer hover:text-primary">匿名统计与隐私</summary>
-          <p class="text-left leading-5 px-2 py-2 text-slate-600">我们使用匿名浏览器标识统计来源、停留时间、滚动深度、活动展示、搜索标签、收藏和点击。开启浏览器“请勿跟踪”可关闭行为统计。</p>
-        </details>
-        <a class="block" href="https://bonjour.bio/yangzhao" rel="noopener noreferrer" target="_blank">Made by Yang Zhao</a>
-        <a class="block" href="https://beian.miit.gov.cn/" rel="noopener noreferrer" target="_blank">鄂ICP备18000030号-4</a>
+      <footer id="siteInfo" class="text-xs text-slate-500 my-4">
+        <a href="https://bonjour.bio/yangzhao" rel="noopener noreferrer" target="_blank">Made by Yang Zhao</a>
+        <button id="privacyButton" aria-haspopup="dialog" aria-controls="privacyDialog">
+          <i data-icon="shield"></i>隐私说明
+        </button>
+        <a href="https://beian.miit.gov.cn/" rel="noopener noreferrer" target="_blank">鄂ICP备18000030号-4</a>
       </footer>
     </main>
     <dialog class="du-modal">
@@ -463,6 +462,21 @@
           <button class="du-btn du-btn-circle du-btn-ghost size-11" aria-label="关闭更多菜单"><i data-icon="close"></i></button>
         </form>
         <div id="menuLinks"></div>
+      </div>
+      <form method="dialog" class="du-modal-backdrop"><button tabindex="-1" aria-label="关闭">关闭</button></form>
+    </dialog>
+    <dialog id="privacyDialog" aria-labelledby="privacyTitle" class="du-modal">
+      <div class="du-modal-box max-w-sm p-5">
+        <form method="dialog" class="flex items-center justify-between">
+          <h2 id="privacyTitle" class="flex gap-2 items-center text-lg font-semibold [&_svg]:text-primary [&_svg]:size-5">
+            <i data-icon="shield"></i>匿名统计与隐私
+          </h2>
+          <button class="du-btn du-btn-circle du-btn-ghost" aria-label="关闭隐私说明"><i data-icon="close"></i></button>
+        </form>
+        <div class="mt-3 space-y-3 text-sm text-slate-600 leading-6">
+          <p>我们用匿名浏览器标识统计访问来源、停留时间、滚动深度、活动展示、搜索标签、收藏和点击。</p>
+          <p>在浏览器中开启“请勿跟踪”或全局隐私控制，即可关闭行为统计。</p>
+        </div>
       </div>
       <form method="dialog" class="du-modal-backdrop"><button tabindex="-1" aria-label="关闭">关闭</button></form>
     </dialog>

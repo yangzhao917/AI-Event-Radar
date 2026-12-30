@@ -29,6 +29,8 @@ async function api(path, body, signal, extraHeaders = {}) {
   if (res.status === 413) throw Error("内容过长，请缩短后重试。");
   if (path === "refresh" && res.status === 409) throw Error("活动正在更新，完成后会自动刷新页面。");
   if (path === "chat" && res.status === 503) throw Error("AI 搜索暂不可用，请用关键词或筛选。");
+  if (res.status === 401 && path.startsWith("state?"))
+    throw Object.assign(Error("请使用管理员账号登录。"), { status: 401 });
   if (!res.ok)
     throw Error(
       value.error ||

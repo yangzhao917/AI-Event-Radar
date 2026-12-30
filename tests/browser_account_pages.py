@@ -19,6 +19,7 @@ def run(browser, state):
     guest = dict(enabled=True, authenticated=False)
     member = dict(authenticated=True, suffix="0000", scope="fixture", role="user")
     session = guest
+    private_requests = []
 
     def handle(route):
         nonlocal session
@@ -48,6 +49,10 @@ def run(browser, state):
                 )
             )
         if url.path == "/api/state":
+            if url.query in ("view=health", "view=history") or url.query.startswith("run="):
+                private_requests.append(url.query)
+                if session.get("role") != "admin":
+                    return route.fulfill(status=401, json={})
             return route.fulfill(json=state)
         if url.path == "/api/events":
             return route.fulfill(json=query([], req.post_data_json))
@@ -62,7 +67,13 @@ def run(browser, state):
         return route.abort()
 
     page.route("**/*", handle)
-    page.goto("http://localhost/")
+    for route in ("#history", "#health", "?run=3"):
+        page.goto("about:blank")
+        page.goto("http://localhost/" + route)
+        expect(page.locator("#browse")).to_be_visible()
+        expect(page.locator("[data-admin-only]:visible")).to_have_count(0)
+    assert private_requests == []
+
     page.click("#memberButton")
     page.fill("#memberPhone", "13000000000")
     page.fill("#memberCode", "000000")
@@ -71,8 +82,22 @@ def run(browser, state):
     page.click("#memberButton")
     expect(page.locator("#memberSummary")).to_contain_text("0 场收藏")
     expect(page.locator("#adminEntry")).to_be_hidden()
+    expect(page.locator("[data-admin-only]:visible")).to_have_count(0)
     page.click("#memberLogout")
     expect(page.locator("#memberLabel")).to_have_text("登录")
+    session = dict(member, role="admin", items=[])
+    page.goto("about:blank")
+    page.goto("http://localhost/#history")
+    expect(page.locator("#history h2")).to_be_visible()
+    expect(page.locator("[data-admin-only]:visible")).to_have_count(2)
+    page.click('[data-tab="health"]')
+    expect(page.locator("#health h2")).to_be_visible()
+    assert private_requests == ["view=history", "view=health"]
+    page.click("#memberButton")
+    page.click("#memberLogout")
+    expect(page.locator("#browse")).to_be_visible()
+    expect(page.locator("[data-admin-only]:visible")).to_have_count(0)
+    expect(page.locator("#health")).to_be_empty()
     page.goto("http://localhost/admin#users")
     expect(page.locator("#registrationList")).to_contain_text("普通用户")
     expect(page.locator("#registrationCount")).to_contain_text("累计注册")

@@ -17,18 +17,40 @@
   }
 }
 
+@media (min-width: 901px) {
+  .top nav:not(.with-admin) {
+    @apply order-none w-auto;
+  }
+}
 #sidebar > footer {
   position: sticky;
   top: 1rem;
 }
+#siteInfo :is(button, a) {
+  @apply inline-flex items-center gap-1.5 cursor-pointer hover:text-primary transition-colors;
+}
+#siteInfo button svg {
+  @apply size-3.5;
+}
+@media (min-width: 901px) {
+  #siteInfo {
+    @apply flex flex-wrap justify-center items-center gap-x-4 leading-6;
+  }
+  #siteInfo button {
+    @apply relative before:absolute before:-left-2 before:h-3 before:border-l before:border-slate-300;
+  }
+  #siteInfo a:last-child {
+    @apply basis-full justify-center text-[11px];
+  }
+}
 #menuLinks footer {
   @apply text-left text-sm text-base-content mb-0 divide-y divide-base-300;
 }
-#menuLinks :is(summary, a) {
-  @apply py-3 leading-6;
+#menuLinks #siteInfo :is(button, a) {
+  @apply flex w-full py-3 leading-6;
 }
-#menuLinks a {
-  @apply flex items-center justify-between;
+#menuLinks #siteInfo a {
+  @apply justify-between;
 }
 #menuLinks a::after {
   content: "↗";
