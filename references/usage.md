@@ -49,7 +49,7 @@ python3 "$R/scripts/events.py" current.json --mode pick > pick.html
 python3 "$R/scripts/events.py" current.json --mode notice --limit 1800 --ids '["demo-sh"]' > notice.txt
 ```
 
-仅在用户明确要求独立本地采集时，才运行 `python3 "$R/scripts/discover.py" > candidates.json`，结果留在本地。候选文件的 coverage 记录每页解析到的链接数 count、去重前符合时间范围的数量 matched、补查提示 manual 或错误 error，candidates 是按网址归并的线索，未经过线上智能去重，new_link 仅指上次未见该网址。未匹配到指定地区线索不能推断为零场。遇到登录、验证码或拒绝访问时停止该渠道，记录缺口。返回码 2 可能表示没有解析到链接，先查错误。候选可能含旧活动、线上活动及其他主题，不能直接传给 events.py。
+离线筛选使用已有快照。候选文件中的 coverage 记录渠道覆盖，candidates 为按网址归并的线索。未匹配到指定地区不能推断为零场，候选不能直接传给 events.py。
 
 清单格式参见 [示例](../examples/events.json)。start、end 及可选 deadline 用 ISO 8601，如 2030-12-24T23:00+08:00。source 填主办方和核验来源。url 用完整 HTTPS 入口。status 可填 open、waitlist、full、closed、cancelled、unknown。仅 verified 为 true 且状态为 open 或 waitlist 的有效场次可选，截止时自动关闭。缺失关键字段的线索另存调查稿。
 
@@ -85,6 +85,13 @@ python3 "$R/scripts/search.py" current.json --business 企业落地 --kind 工�
 {"facets":{"tech":["Agent","大模型"],"access":["审核制"],"depth":["高"],"speakers":["中"],"networking":["高"],"promotion":["低"]}}
 ```
 
+## 报名网站访问
+
+查找、推荐和整理清单只使用雷达结果与缓存。未选定活动时不访问报名方，也不并行抓详情或另写脚本探测。仅在用户选定单场并明确要求核验或报名后，按目的调用内置工具，不自动重试。
+
+- 同一平台串行处理，上个任务结束后至少等 60 秒。遇 HTTP 403、429、503 或风控页时，暂停该平台至少 24 小时。若 `Retry-After` 要求更久，则延长暂停。
+- 用户指定暂时停用某网站时，用 `pause --url "$url"` 在本机持久暂停，不影响其他用户。只有用户再次明确要求恢复才能用 `resume --url "$url"` 解除。平台冷却仍然有效，禁止切换工具、入口或清除记录绕过限制。
+
 ## 单场报名
 
 [公开 Skill](../skill-install/public/SKILL.md#单场报名) 列出报名规则和命令用法。仓库版可在独立 Python 环境安装 `python3 -m pip install playwright keyring`，已有 Chrome 可直接使用，也可运行 `python3 -m playwright install chromium`。仅查询无需这些依赖。
@@ -106,7 +113,10 @@ python3 "$R/scripts/search.py" current.json --business 企业落地 --kind 工�
 
 ### 仓库版命令
 
-- `python3 -I skill-install/signup.py inspect --url "$url"` 只检查公开表单。
-- `python3 -I skill-install/signup.py register --chat --url "$url" --event "$event" --date "$date"` 在交互终端启动对话。去掉 `--chat` 可改用本机面板。日期为开场日 YYYY-MM-DD。请在活动页和确认页间切换，确认前可以取消。关闭窗口后独立会话结束。
+- `python3 -I skill-install/signup.py inspect --selected --url "$url"` 用于单场核验。仅复用最近 15 分钟的匿名检查摘要，不代表报名时的实时状态。
+- `python3 -I skill-install/signup.py register --selected --chat --url "$url" --event "$event" --date "$date"` 实时核验，在交互终端启动对话。去掉 `--chat` 可改用本机面板。日期为开场日 YYYY-MM-DD。请在活动页和确认页间切换，确认前可以取消。直接使用 register，不要先做匿名核验。
+- 登录默认使用临时窗口。用户同意在本机保留该网站登录和浏览数据后，首次报名加 `--remember-login`，由本人登录。以后同源报名或核验回执优先复用该专用浏览器配置，过期由本人重新登录。不会读取日常浏览器。共享设备使用 `--private` 临时会话。用户明确要求清除时用 `forget-login --url "$url"` 删除该站专用配置，不删除报名资料和提交记录。
+- 中断或排除已报活动时先用 `status --url "$url" --date "$date"` 离线查看本机场次记录，无记录不代表未报。已有记录不重复报名。仅当用户要求核对该场回执时，用 `verify --selected --url "$url" --date "$date"` 只读打开原页，不进表、不重提。没有明确结果则保留原记录，提示本人核对官方通知。
+- 姓名等通用资料按授权复用。主营类目、主营跨境平台只在活动标题明确涉及跨境业务时复用和保存，场景不符仅本次填写。报名理由、参会目的和现场提问只用于本场。
 - `profile` 编辑系统凭据库中的报名资料，`forget` 删除这些资料，不撤销第三方报名。仅填写识别出的空白字段。
 - 提交前在 `~/.local/state/ai-event-radar/` 按域名、路径、日期的摘要记录状态，不存表单内容。同一路径同一天只尝试一次，可能拦截共用入口的其他活动。不同入口或设备无法共享记录，请先查平台。结果不明时不要重试。

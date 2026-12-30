@@ -30,7 +30,13 @@ class EntryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(channel="chrome")
+        cls.browser = cls.pw.chromium.launch(
+            channel="chrome",
+            args=[
+                "--disable-background-networking",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+            ],
+        )
 
     @classmethod
     def tearDownClass(cls):
@@ -42,6 +48,7 @@ class EntryTests(unittest.TestCase):
         self.addCleanup(self.context.close)
         self.pages = {}
         self.unexpected = []
+        self.context.set_offline(True)
         self.context.route("**/*", self.intercept)
         self.page = self.context.new_page()
         self.page.set_default_timeout(2000)

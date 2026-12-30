@@ -21,7 +21,13 @@ class Receipts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(channel="chrome")
+        cls.browser = cls.pw.chromium.launch(
+            channel="chrome",
+            args=[
+                "--disable-background-networking",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+            ],
+        )
         cls.page = cls.browser.new_page(offline=True, service_workers="block")
         cls.page.route("**/*", lambda route: route.abort())
 

@@ -29,7 +29,13 @@ class Registration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(channel="chrome")
+        cls.browser = cls.pw.chromium.launch(
+            channel="chrome",
+            args=[
+                "--disable-background-networking",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+            ],
+        )
 
     @classmethod
     def tearDownClass(cls):
@@ -49,6 +55,10 @@ class Registration(unittest.TestCase):
         self.browser.on("context", self.intercept)
         self.addCleanup(self.browser.remove_listener, "context", self.intercept)
         for mock in [
+            patch.object(
+                helper, "access_dir", return_value=Path(self.folder.name) / "access"
+            ),
+            patch.object(helper, "VISIT_GAP", 0),
             patch.object(helper, "record_path", return_value=self.record),
             patch.object(helper, "secure_store", return_value=None),
         ]:
@@ -60,6 +70,8 @@ class Registration(unittest.TestCase):
             context.close()
 
     def intercept(self, context):
+        context.set_offline(True)
+
         def route(r):
             if r.request.url == self.url and r.request.method == "GET":
                 self.page = r.request.frame.page

@@ -73,7 +73,13 @@ class SignupFlow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(channel="chrome")
+        cls.browser = cls.pw.chromium.launch(
+            channel="chrome",
+            args=[
+                "--disable-background-networking",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+            ],
+        )
 
     @classmethod
     def tearDownClass(cls):
@@ -92,6 +98,8 @@ class SignupFlow(unittest.TestCase):
         self.browser.on("context", self.intercept)
         self.addCleanup(self.browser.remove_listener, "context", self.intercept)
         for name, stub in {
+            "access_dir": Mock(return_value=Path(folder.name) / "access"),
+            "VISIT_GAP": 0,
             "focus": Mock(),
             "secure_store": Mock(return_value=self.store),
             "record_path": Mock(return_value=self.record),
@@ -167,7 +175,7 @@ class SignupFlow(unittest.TestCase):
             patch.object(signup, "private_answer", side_effect=["授权填写"]) as answers,
         ):
             result = signup.run(
-                self.browser, "register", URL, "虚构活动", "2099-02-03", chat=chat
+                self.browser, "register", URL, "虚构跨境电商活动", "2099-02-03", chat=chat
             )
             self.assertEqual(answers.call_count, int(chat))
         for value in SAVED.values():

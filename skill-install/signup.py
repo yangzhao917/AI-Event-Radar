@@ -6,6 +6,8 @@ import ipaddress
 import json
 import re
 import sys
+import time
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -23,7 +25,9 @@ FIELDS = {
     "个人介绍": "个人介绍|个人简介|自我介绍|bio|aboutyou",
     "兴趣方向": "兴趣方向|感兴趣的方向|interests",
 }
+BUSINESS = {"主营类目", "主营跨境平台"}
 ONE_TIME = {
+    "现场提问": "现场提问|想问的问题|想向嘉宾提问的问题|给嘉宾的问题",
     "报名理由": "报名理由|报名原因|申请理由",
     "参会目的": "参会目的|参与目的|参会目标",
 }
@@ -116,7 +120,281 @@ def origin(url):
     raise ValueError("请选择公开报名网址")
 
 
+# All installed copies and the repository helper share this per-user state.
+VISIT_GAP = 60
+INSPECTION_TTL = 15 * 60
+RISK_COOLDOWN = 24 * 3600
+RISK_STATUSES = {403, 429, 503}
+RISK_URL = re.compile(
+    r"/(?:rush/|access_rewrite(?:\.|/|$)|cdn-cgi/challenge-platform/|(?:403|429|503|50x)\.html)",
+    re.IGNORECASE,
+)
+RISK_TEXT = re.compile(
+    r"频繁访问|403 forbidden|访问过于频繁|访问太频繁|请求过于频繁|请求频率过高|访问受限|限制访问|异常访问|"
+    r"系统正在升级|访问被拒绝|您的访问已被拦截|网络环境异常|IP.{0,10}(?:封禁|被封|限制访问)|"
+    r"too many requests|access denied|you have been blocked|service unavailable|"
+    r"(?:error|http)\s*(?:403|429|503)\b|just a moment\.\.\.|verify you are human",
+    re.IGNORECASE,
+)
+GROUPS = {
+    "huodongxing.com": "huodongxing.com",
+    "luma.com": "luma.com",
+    "lu.ma": "luma.com",
+    "modelscope.cn": "modelscope.cn",
+    "wj.qq.com": "wj.qq.com",
+    "wjx.cn": "wjx.cn",
+    "wjx.top": "wjx.cn",
+    "feishu.cn": "feishu.cn",
+}
+
+
+def access_dir():
+    return Path.home() / ".local" / "state" / SERVICE / "access"
+
+
+def site_key(url):
+    host = (urlsplit(url).hostname or "").rstrip(".").lower()
+    for domain, key in GROUPS.items():
+        if host == domain or host.endswith("." + domain):
+            return key
+    return host
+
+
+def retry_deadline(value):
+    from email.utils import parsedate_to_datetime
+
+    now = time.time()
+    try:
+        wait = (
+            int(value)
+            if value.isdigit()
+            else parsedate_to_datetime(value).timestamp() - now
+        )
+        return now + max(RISK_COOLDOWN, wait)
+    except (ValueError, TypeError, OverflowError, OSError):
+        return now + RISK_COOLDOWN
+
+
+class AccessStopped(Exception):
+    """Only fixed messages, never include URLs or browser exception text."""
+
+
+def pause_file(key):
+    return access_dir() / (key + ".paused")
+
+
+def set_pause(url, paused):
+    origin(url)
+    folder = access_dir()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    marker = pause_file(site_key(url))
+    if paused:
+        marker.touch(mode=0o600, exist_ok=True)
+        return "已在本机暂停该平台，未联网。"
+    marker.unlink(missing_ok=True)
+    return "已解除本机手动暂停，风控冷却仍有效，未联网。"
+
+
+def read_limits(key):
+    path = access_dir() / (key + ".json")
+    try:
+        return json.loads(path.read_text(encoding="utf8"))
+    except FileNotFoundError:
+        return {}
+
+
+def write_limits(key, data):
+    from tempfile import NamedTemporaryFile
+
+    with NamedTemporaryFile(
+        mode="w", encoding="utf8", dir=access_dir(), delete=False
+    ) as f:
+        json.dump(data, f, ensure_ascii=False)
+    Path(f.name).replace(access_dir() / (key + ".json"))
+
+
+@contextmanager
+def site_lock(key):
+    # Never queue a retry. The OS releases this lock even on abnormal exit.
+    with (access_dir() / (key + ".lock")).open("a+b") as lock:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise AccessStopped("同平台已有任务，停止并发访问。") from exc
+        yield
+
+
+PAUSE_NOTICE = "本机已暂停该平台，未继续访问。"
+RISK_NOTICE = "检测到访问限制，已停止请求并进入至少 24 小时冷却。请勿自动重试。"
+
+
+class Visit:
+    def __init__(self, url, mode):
+        origin(url)
+        self.key = site_key(url)
+        self.mode = mode
+        self.digest = hashlib.sha256(url.split("#")[0].encode()).hexdigest()
+        self.stop = ""
+        self.finished = False
+        self.data = {}
+
+    def preflight(self):
+        if pause_file(self.key).exists():
+            raise AccessStopped(PAUSE_NOTICE)
+        self.data = read_limits(self.key)
+        now = time.time()
+        if self.data.get("blocked_until", 0) > now:
+            raise AccessStopped(RISK_NOTICE)
+        if self.mode == "inspect":
+            item = self.data.get("inspections", {}).get(self.digest)
+            if item and item["until"] > now:
+                raise AccessStopped("缓存检查结果（非实时） · " + item["summary"])
+        if self.data.get("next", 0) > now:
+            raise AccessStopped("同平台访问冷却中，请稍后再操作。")
+
+    def persist(self):
+        self.data["next"] = time.time() + VISIT_GAP
+        write_limits(self.key, self.data)
+
+    @contextmanager
+    def reserve(self):
+        access_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+        with site_lock(self.key):
+            self.preflight()
+            self.persist()
+            try:
+                yield self
+            finally:
+                self.finished = True
+                self.persist()
+
+    def cache(self, summary):
+        # Only a field-name/availability summary of a fresh anonymous inspection.
+        now = time.time()
+        history = self.data.get("inspections", {})
+        history = {k: v for k, v in history.items() if v["until"] > now}
+        history[self.digest] = {"summary": summary, "until": now + INSPECTION_TTL}
+        self.data["inspections"] = history
+
+    def restrict(self, retry_after=""):
+        if self.finished:
+            return
+        if not self.stop:
+            print(RISK_NOTICE, flush=True)
+        self.stop = RISK_NOTICE
+        self.data.pop("inspections", None)
+        self.data["blocked_until"] = max(
+            self.data.get("blocked_until", 0), retry_deadline(retry_after)
+        )
+        self.persist()
+
+    def check(self):
+        if self.stop:
+            raise AccessStopped(self.stop)
+        if pause_file(self.key).exists():
+            raise AccessStopped(PAUSE_NOTICE)
+
+    def route(self, route):
+        url = route.request.url
+        key = site_key(url)
+        if self.mode in {"verify", "inspect"} and route.request.method not in {
+            "GET",
+            "HEAD",
+            "OPTIONS",
+        }:
+            return route.abort()
+        if self.finished or self.stop or pause_file(self.key).exists():
+            return route.abort()
+        if not re.fullmatch(r"[a-z0-9.-]+", key) or pause_file(key).exists():
+            return route.abort()
+        if key != self.key and read_limits(key).get("blocked_until", 0) > time.time():
+            return route.abort()
+        if RISK_URL.search(urlsplit(url).path):
+            self.restrict()
+            return route.abort()
+        if route.request.is_navigation_request() and key != self.key:
+            return route.abort()
+        return route.fallback()
+
+    def response(self, response):
+        if self.finished:
+            return
+        location = response.headers.get("location", "")
+        if (
+            response.status in RISK_STATUSES
+            or RISK_URL.search(urlsplit(response.url).path)
+            or RISK_URL.search(urlsplit(location).path)
+        ):
+            self.restrict(response.headers.get("retry-after", ""))
+        elif (
+            response.status >= 400
+            and response.request.is_navigation_request()
+            and not self.stop
+        ):
+            self.stop = "报名页加载失败，未继续操作。"
+
+    def attach(self, page):
+        page._radar_visit = self
+        context = page.context
+        context.route("**/*", self.route)
+        context.on("response", self.response)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        # Browser redirects may not invoke Playwright routing a second time.
+        domains = blocked_domains()
+        if domains:
+            session = context.new_cdp_session(page)
+            session.send("Network.enable")
+            session.send(
+                "Network.setBlockedURLs",
+                {
+                    "urls": [
+                        p
+                        for d in domains
+                        for p in (
+                            "*://" + d + "/*",
+                            "*://*." + d + "/*",
+                            "*://" + d + ":*/*",
+                            "*://*." + d + ":*/*",
+                        )
+                    ]
+                },
+            )
+
+
+def blocked_domains():
+    folder = access_dir()
+    names = {p.stem for p in folder.glob("*.paused")}
+    for p in folder.glob("*.json"):
+        if read_limits(p.stem).get("blocked_until", 0) > time.time():
+            names.add(p.stem)
+    names.update(domain for domain, key in GROUPS.items() if key in names)
+    return sorted(n for n in names if re.fullmatch(r"[a-z0-9.-]+", n))
+
+
+def check_page(page):
+    visit = getattr(page, "_radar_visit", None)
+    if visit is None or visit.finished:
+        return
+    visit.check()
+    if RISK_URL.search(urlsplit(page.url).path) or RISK_TEXT.search(
+        page.evaluate(
+            "()=>document.title+' '+(document.body?.innerText?.slice(0,1500)||'')"
+        )
+    ):
+        visit.restrict()
+    visit.check()
+
+
 def receipt(page):
+    check_page(page)
     # Some sites render the receipt as plain lines, with no heading or ARIA role.
     # Match the whole visible line, never a nested keyword in instructions or a label.
     lines = page.evaluate(
@@ -243,6 +521,7 @@ def available_free_ticket(ticket):
 
 
 def free_ticket(page):
+    check_page(page)
     tickets = page.locator("#hdx-tickets-pc:visible")
     choices = tickets.locator(".ticket-item:visible")
     eligible = [c for c in choices.all() if available_free_ticket(c)]
@@ -270,6 +549,7 @@ def free_ticket(page):
         or not step.evaluate("b=>b.type==='button' && !b.form")
     ):
         return "未确认单张免费票合计为零，请手动核对。"
+    check_page(page)
     step.click(timeout=2500)
     return "已选择一张免费票，请核对票种并自行完成登录。"
 
@@ -609,7 +889,7 @@ def save_answers(store, old, answers):
         raise RuntimeError("资料未保存")
 
 
-def conversation(mapping, old, store, site):
+def conversation(mapping, old, store, site, temporary=()):
     """Only emit trusted field names. No values in argv, output or plaintext files."""
     values = {k: old.get(k, "") if k in FIELDS else "" for k in mapping}
     missing = [k for k in values if not values[k]]
@@ -625,7 +905,7 @@ def conversation(mapping, old, store, site):
             n = len(missing) - len(pending) + 1
             print(
                 f"第 {n}/{len(missing)} 项 · {key}"
-                + ("（仅本次）" if key in ONE_TIME else ""),
+                + ("（仅本次）" if key in ONE_TIME or key in temporary else ""),
                 flush=True,
             )
             line = private_answer()
@@ -660,7 +940,7 @@ def conversation(mapping, old, store, site):
     supplied = {k: v for k, v in values.items() if v}
     if not supplied:
         return "local"
-    saveable = [k for k in missing if k in FIELDS and values[k]]
+    saveable = [k for k in missing if k in FIELDS and k not in temporary and values[k]]
     print("接收网站", site, "拟填写", "、".join(supplied), flush=True)
     if store and saveable:
         print("可保存至本机钥匙串", "、".join(saveable), flush=True)
@@ -725,7 +1005,7 @@ def panel(ui, title, note, accept, fields=(), initial=None, remember=False):
       }
       if(remember){
         const label=document.createElement('label'), c=document.createElement('input');
-        c.type='checkbox';label.append(c,' 将通用资料保存至系统钥匙串（不含报名理由和参会目的）');main.append(label);
+        c.type='checkbox';label.append(c,' 保存常用资料到系统钥匙串（跨境业务仅用于同类活动，活动问答不保存）');main.append(label);
       }
       const ok=document.querySelector('#ok');ok.textContent=accept;
       ok.onclick=()=>{ok.disabled=true;window.choice=true};
@@ -869,6 +1149,7 @@ def review(form, btn, page):
 
 
 def submit_once(page, form, btn, expected, path):
+    check_page(page)
     if not expected or not same_event(page, expected[0]):
         return "场次不匹配，未自动提交"
     state, info = inspect_form(page)
@@ -882,6 +1163,7 @@ def submit_once(page, form, btn, expected, path):
         )
     ):
         return "页面或表单已变化，请重新核对"
+    check_page(page)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
         with path.open("x", encoding="utf8") as file:
@@ -903,25 +1185,130 @@ def submit_once(page, form, btn, expected, path):
                 state = state or pending
                 path.write_text(state, encoding="utf8")
                 return state
+    except AccessStopped:
+        raise
     except Exception:  # noqa: BLE001 - never expose browser errors containing private data
         return "结果待核实"
     return "结果待核实"
 
 
-def run(browser, mode, url, event, occurrence="", chat=False):
+def scoped_answers(old, event):
+    # Existing business answers are for cross-border commerce only.
+    if re.search(r"跨境|出海电商|cross[- ]border", event, re.IGNORECASE):
+        return old
+    return {k: v for k, v in old.items() if k not in BUSINESS}
+
+
+def local_status(path):
+    if not path.exists():
+        return "本机无提交记录，不能据此判断官网状态"
+    state = path.read_text(encoding="utf8").strip()
+    return state if state in STATUS else "结果待核实"
+
+
+def login_dir(url):
+    return (
+        access_dir().parent
+        / "browser"
+        / hashlib.sha256(origin(url).encode()).hexdigest()
+    )
+
+
+def forget_login(url):
+    import shutil
+
+    folder = login_dir(url)
+    if not folder.exists():
+        return "没有该网站的专用浏览器资料"
+    access_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+    with site_lock(site_key(url)):
+        shutil.rmtree(folder)
+    return "已清除该网站的专用浏览器资料，未联网"
+
+
+@contextmanager
+def login_session(chromium, flags, url, remember, private):
+    directory = login_dir(url)
+    if private or not (remember or (directory / ".consent").is_file()):
+        yield None
+        return
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if remember:
+        (directory / ".consent").touch(mode=0o600)
+    # Never attach to the user's everyday Chrome or export browser credentials.
+    options = {
+        "offline": True,
+        "headless": False,
+        "args": flags,
+        "service_workers": "block",
+        "accept_downloads": False,
+    }
+    from playwright.sync_api import Error
+
+    try:
+        ctx = chromium.launch_persistent_context(
+            str(directory), channel="chrome", **options
+        )
+    except Error:
+        ctx = chromium.launch_persistent_context(str(directory), **options)
+    try:
+        if len(ctx.pages) != 1 or ctx.pages[0].url != "about:blank":
+            raise AccessStopped("专用浏览器未打开空白页，已停止。")
+        yield ctx
+    finally:
+        ctx.close()
+
+
+def run(browser, mode, url, event, occurrence="", chat=False, session=None):
     if mode in ("profile", "forget"):
         ui = browser.new_context(offline=True).new_page()
         return profile(ui, mode)
     origin(url)
     path = record_path(url, occurrence)
     event = f"{event} · {occurrence}"
+    if mode == "status":
+        return local_status(path)
+    if mode == "verify" and not path.exists():
+        return local_status(path)
     if mode == "register" and path.exists():
         return "已有提交记录，停止重复提交"
-    page = browser.new_context(
-        accept_downloads=False, service_workers="block"
-    ).new_page()
+    visit = Visit(url, mode)
+    try:
+        with visit.reserve():
+            try:
+                with session or nullcontext() as ctx:
+                    result = visit_event(
+                        browser, mode, url, event, path, chat, visit, ctx
+                    )
+                visit.check()
+            except Exception:
+                visit.check()
+                raise
+            if mode == "inspect":
+                visit.cache(result)
+            return result
+    except AccessStopped as exc:
+        notice = str(exc)
+        if mode == "register" and path.exists():
+            notice += " 已有提交记录，请核对结果，不要重试。"
+        return notice
+
+
+def visit_event(browser, mode, url, event, path, chat, visit, ctx=None):
+    page = (
+        ctx.pages[0]
+        if ctx
+        else browser.new_context(
+            accept_downloads=False, service_workers="block"
+        ).new_page()
+    )
+    visit.attach(page)
+    if ctx:
+        ctx.set_offline(False)
+    visit.check()
     page.set_default_timeout(4000)
     page.goto(url, wait_until="domcontentloaded", timeout=30000)
+    check_page(page)
     readiness = {
         "Luma": ".cta button",
         "活动行": "#hdx-submit-register-btn button",
@@ -939,8 +1326,17 @@ def run(browser, mode, url, event, occurrence="", chat=False):
             pass  # Other page layouts can still use native forms.
     else:
         page.wait_for_timeout(1200)
+    check_page(page)
     if origin(page.url) != origin(url):
         return "跳转到其他网站，请先核对最终报名入口"
+    if mode == "verify":
+        if not same_event(page, url) or page.url.split("#")[0] != url.split("#")[0]:
+            return "场次变化，保留原记录"
+        state = receipt(page)
+        if state in STATUS and state != "报名关闭":
+            save_result(path, state)
+            return "原页回执 · " + state
+        return "未找到明确回执，保留原记录 · " + local_status(path)
     if mode == "inspect":
         state, info = inspect_form(page)
         return (
@@ -960,6 +1356,7 @@ def run(browser, mode, url, event, occurrence="", chat=False):
     changed = not same_event(page, url)
     if changed:
         hint = "报名入口指向其他页面，请手动核实接收网站，不会自动填写或提交。"
+    check_page(page)
     ui = browser.new_context(offline=True).new_page()
     if platform(page.url) == "活动行" and not changed:
         try:
@@ -968,6 +1365,7 @@ def run(browser, mode, url, event, occurrence="", chat=False):
             ).first.wait_for(timeout=3500)
         except NavigationTimeout:
             pass
+    check_page(page)
     if chat:
         focus(page)
     if not chat and not panel(
@@ -1004,9 +1402,16 @@ def run(browser, mode, url, event, occurrence="", chat=False):
         form.evaluate("f=>f.addEventListener('submit',e=>e.preventDefault())")
     target = page.url
     if mapping:
-        old, store = profile(ui, mode)
+        saved, store = profile(ui, mode)
+        old = scoped_answers(saved, event)
         result = (
-            conversation(mapping, old, store, origin(target))
+            conversation(
+                mapping,
+                old,
+                store,
+                origin(target),
+                mapping.keys() - scoped_answers(mapping, event).keys(),
+            )
             if chat and sys.stdin.isatty()
             else "local"
         )
@@ -1025,7 +1430,8 @@ def run(browser, mode, url, event, occurrence="", chat=False):
         values, remember = result
         if remember:
             try:
-                save_answers(store, old, values)
+                keep = scoped_answers(values, event)
+                save_answers(store, saved, keep)
             except Exception:  # noqa: BLE001 - no keychain error details in output
                 print("钥匙串保存未确认，资料只用于本次填写", flush=True)
         state, latest = inspect_form(page)
@@ -1049,6 +1455,7 @@ def run(browser, mode, url, event, occurrence="", chat=False):
                     or field_value(field)
                 ):
                     return "字段已变化，请手动核对"
+                check_page(page)
                 field.fill(values[name], timeout=3000)
                 field.press("Tab", timeout=2000)
         page.wait_for_timeout(350)
@@ -1122,7 +1529,16 @@ def save_result(path, state):
     if not path.exists() or path.read_text(encoding="utf8") in {
         "结果待核实",
         SUBMITTED,
+        "待审核",
+        "候补",
+        "",
     }:
+        if (
+            state == SUBMITTED
+            and path.exists()
+            and local_status(path) in {"待审核", "候补"}
+        ):
+            return
         path.write_text(state, encoding="utf8")
 
 
@@ -1160,36 +1576,108 @@ def manual_check(ui, page, path, site, state):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["inspect", "profile", "forget", "register"])
+    parser.add_argument(
+        "mode",
+        choices=[
+            "inspect",
+            "profile",
+            "forget",
+            "register",
+            "pause",
+            "resume",
+            "status",
+            "verify",
+            "forget-login",
+        ],
+    )
     parser.add_argument("--url", default="")
     parser.add_argument("--event", default="")
     parser.add_argument("--date", default="")
     parser.add_argument("--chat", action="store_true")
+    parser.add_argument("--selected", action="store_true", help="用户已明确选定这一场")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--remember-login", action="store_true")
+    group.add_argument("--private", action="store_true")
     args = parser.parse_args()
-    if args.mode == "register":
+    if args.mode not in {"profile", "forget"}:
+        try:
+            origin(args.url)
+        except ValueError:
+            parser.error("请指定公开 HTTPS 网址")
+    if args.mode == "forget-login":
+        try:
+            print(forget_login(args.url))
+        except (AccessStopped, OSError):
+            print("清除失败，请先关闭本网站的专用窗口。")
+        return
+    if args.mode in {"pause", "resume"}:
+        print(set_pause(args.url, args.mode == "pause"))
+        return
+    if args.mode in {"inspect", "register", "verify"} and not args.selected:
+        print("请先让用户选定单场活动，未联网。")
+        return
+    if args.mode in {"verify", "status", "register"}:
         from datetime import date
 
         try:
-            if not args.event.strip() or date.fromisoformat(args.date) < date.today():
+            if args.mode == "register" and (
+                not args.event.strip() or date.fromisoformat(args.date) < date.today()
+            ):
                 raise ValueError
             args.date = date.fromisoformat(args.date).isoformat()
         except ValueError:
             parser.error("需要活动名和未过期的日期 YYYY-MM-DD")
-        if record_path(args.url, args.date).exists():
-            print("已有提交记录，停止重复提交")
+        record = record_path(args.url, args.date)
+        if args.mode == "status" or (args.mode == "verify" and not record.exists()):
+            print(local_status(record))
+            return
+        if args.mode == "register" and record.exists():
+            print("已有提交记录，停止重复提交 · " + local_status(record))
             return
     try:
+        if args.mode in {"inspect", "register", "verify"}:
+            Visit(args.url, args.mode).preflight()
         from playwright.sync_api import Error, sync_playwright
 
+        flags = ["--disable-background-networking", "--dns-prefetch-disable"]
+        domains = blocked_domains()
+        if domains:
+            rules = [
+                rule
+                for d in domains
+                for rule in ("MAP " + d + " ~NOTFOUND", "MAP *." + d + " ~NOTFOUND")
+            ]
+            flags.append("--host-resolver-rules=" + ", ".join(rules))
         with sync_playwright() as pw:
             try:
                 browser = pw.chromium.launch(
-                    channel="chrome", headless=args.mode == "inspect"
+                    channel="chrome", headless=args.mode == "inspect", args=flags
                 )
             except Error:
-                browser = pw.chromium.launch(headless=args.mode == "inspect")
-            print(run(browser, args.mode, args.url, args.event, args.date, args.chat))
+                browser = pw.chromium.launch(
+                    headless=args.mode == "inspect", args=flags
+                )
+            session = (
+                login_session(
+                    pw.chromium, flags, args.url, args.remember_login, args.private
+                )
+                if args.mode in {"register", "verify"}
+                else None
+            )
+            print(
+                run(
+                    browser,
+                    args.mode,
+                    args.url,
+                    args.event,
+                    args.date,
+                    args.chat,
+                    session,
+                )
+            )
             browser.close()
+    except AccessStopped as exc:
+        print(str(exc))
     except ImportError:
         print("需要 Python Playwright 和可用的 Chrome 或 Chromium")
     except Exception:  # noqa: BLE001 - redact credential store and browser errors
