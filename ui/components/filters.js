@@ -1,5 +1,5 @@
 import { rankedFilters, areaSelections, resolvePromotionFilters } from "../stores/filters.js";
-import { browse, eventStatuses, remoteLocations } from "../stores/browse.js";
+import { PAGE_SIZE, browse, eventStatuses, remoteLocations } from "../stores/browse.js";
 import { node, icon, $ } from "./dom.js";
 
 function shortcutDates(range, today) {
@@ -325,7 +325,7 @@ function filterPanel(facets, { updateFilters, render, saveSearchState }) {
           browse.dates[i] = input.value;
           setDateRange(browse.dates);
           syncDateButtons();
-          browse.pageSize = 30;
+          browse.pageSize = PAGE_SIZE;
           render();
         };
         fields.append(input);
@@ -341,7 +341,7 @@ function filterPanel(facets, { updateFilters, render, saveSearchState }) {
   check.onchange = () => {
     browse.exclude = check.checked;
     resolvePromotionFilters();
-    browse.pageSize = 30;
+    browse.pageSize = PAGE_SIZE;
     render();
   };
   label.append(check, " 隐藏疑似商业推广的活动");

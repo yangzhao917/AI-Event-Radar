@@ -186,4 +186,10 @@ function eventCard(
   if (browse.tab === "discover" && !browse.snapshot) metrics?.watch(card, item.url);
   return card;
 }
-export { replaceCards, eventCard, eventList, masonry, cardSizes };
+function appendCards(cards) {
+  eventList.append(...cards);
+  masonry?.appended(cards);
+  for (const card of cards) cardSizes.observe(card);
+}
+
+export { replaceCards, eventCard, appendCards };

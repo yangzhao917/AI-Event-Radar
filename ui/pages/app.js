@@ -18,7 +18,7 @@ import {
   bookmarks,
   poll,
 } from "./discover.js";
-import { browse } from "../stores/browse.js";
+import { PAGE_SIZE, browse } from "../stores/browse.js";
 import { api, errorMessage } from "../api/radar.js";
 import { keyword, sort, thread } from "../components/controls.js";
 
@@ -108,14 +108,14 @@ $("#filterTitle").append(icon("down"));
 $("#filterTitle").onclick = () => toggleFilters(!$("#filters").hidden);
 
 keyword.oninput = () => {
-  browse.pageSize = 30;
+  browse.pageSize = PAGE_SIZE;
   saveSearchState();
   cancelKeywordSearch();
   scheduleKeywordSearch();
 };
 
 sort.onchange = () => {
-  browse.pageSize = 30;
+  browse.pageSize = PAGE_SIZE;
   render();
 };
 

@@ -1,8 +1,9 @@
-import { browse } from "../stores/browse.js";
+import { PAGE_SIZE, browse } from "../stores/browse.js";
 import { api, errorMessage } from "../api/radar.js";
 import { notify, $, node, fmt } from "../components/dom.js";
 import { sourceUrls, source, results } from "../stores/catalog.js";
-import { replaceCards, eventCard, eventList, masonry, cardSizes } from "../components/cards.js";
+import { replaceCards, eventCard, appendCards } from "../components/cards.js";
+import { watchNextPage } from "../components/pagination.js";
 import { keyword, sort, thread } from "../components/controls.js";
 import {
   topicLabels,
@@ -107,7 +108,7 @@ function reset() {
   thread.replaceChildren();
   thread.hidden = true;
   browse.chatVersion++;
-  browse.pageSize = 30;
+  browse.pageSize = PAGE_SIZE;
 }
 
 function recordSearch(total, mode) {
@@ -125,7 +126,7 @@ function recordSearch(total, mode) {
 function updateFilters(initial = false, mode = "filter") {
   if (!initial) cancelKeywordSearch();
   syncDateButtons();
-  if (!initial) browse.pageSize = 30;
+  if (!initial) browse.pageSize = PAGE_SIZE;
   return render(initial, initial ? null : mode);
 }
 
@@ -155,90 +156,7 @@ function eventQuery(limit) {
   };
 }
 
-const more = $("#more");
-
-const progress = $("#more span");
-
-const retry = $("#more button");
-
-let stopPagination;
-
-function watchNextPage(rows, total, remote) {
-  const loaded = Math.min(browse.pageSize, rows.length);
-  if (loaded >= total || !loaded) return;
-  const request = new AbortController();
-  const params = remote ? structuredClone(eventQuery(30)) : null;
-  let offset = loaded;
-  let lastUrl = rows[offset - 1].url;
-  let busy = false;
-  const observer = new IntersectionObserver(
-    ([entry]) => {
-      if (entry.isIntersecting && retry.hidden) appendPage();
-    },
-    {
-      rootMargin: "0px 0px 480px",
-    },
-  );
-  function stop() {
-    observer.disconnect();
-    request.abort();
-    more.hidden = true;
-    retry.onclick = null;
-  }
-  async function appendPage() {
-    if (busy || request.signal.aborted) return;
-    busy = true;
-    observer.disconnect();
-    retry.hidden = true;
-    progress.hidden = false;
-    try {
-      let items;
-      if (remote) {
-        const page = await api(
-          "events",
-          {
-            ...params,
-            offset,
-          },
-          request.signal,
-        );
-        if (request.signal.aborted) return;
-        if (!Object.hasOwn(page, "previousUrl")) throw Error("分页数据不完整");
-        if (page.total !== total || page.previousUrl !== lastUrl) {
-          // A new snapshot can move rows across pages. Refresh the prefix once.
-          return render();
-        }
-        items = page.items;
-      } else {
-        items = rows.slice(offset, offset + 30);
-      }
-      if (!items.length) return stop();
-      const saved = favorites();
-      const cards = items.map((item) => eventCard(item, saved, cardActions));
-      eventList.append(...cards);
-      masonry?.appended(cards);
-      for (const card of cards) cardSizes.observe(card);
-      offset += items.length;
-      lastUrl = items.at(-1).url;
-      browse.pageSize = Math.ceil(offset / 30) * 30;
-      saveSearchState();
-      if (offset >= total) stop();
-      else observer.observe(more);
-    } catch (error) {
-      if (!request.signal.aborted) retry.hidden = false;
-    } finally {
-      if (!request.signal.aborted) progress.hidden = true;
-      busy = false;
-    }
-  }
-  stopPagination = stop;
-  progress.hidden = retry.hidden = true;
-  retry.onclick = appendPage;
-  more.hidden = false;
-  observer.observe(more);
-}
-
-let searchRequest, typingTimer;
+let searchRequest, typingTimer, stopPagination;
 
 export function scheduleKeywordSearch() {
   stopSearch();
@@ -269,7 +187,7 @@ async function render(initial = false, mode = null) {
       browse.dates.some(Boolean) ||
       browse.topics.length ||
       browse.exclude ||
-      browse.pageSize > 30
+      browse.pageSize > PAGE_SIZE
     ) {
       const request = (searchRequest = new AbortController());
       $(".results").setAttribute("aria-busy", "true");
@@ -325,7 +243,19 @@ async function render(initial = false, mode = null) {
     }
     $("#rows").append(empty);
   }
-  watchNextPage(rows, total, remote);
+  stopPagination = watchNextPage({
+    rows,
+    total,
+    loaded: Math.min(browse.pageSize, rows.length),
+    params: remote ? structuredClone(eventQuery(PAGE_SIZE)) : null,
+    reload: () => render(),
+    append(items, loaded) {
+      const saved = favorites();
+      appendCards(items.map((item) => eventCard(item, saved, cardActions)));
+      browse.pageSize = Math.ceil(loaded / PAGE_SIZE) * PAGE_SIZE;
+      saveSearchState();
+    },
+  });
   const chosen = $("#chosen");
   // A shared link or AI follow-up may still select tags outside the sidebar.
   const visible = {

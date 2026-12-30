@@ -4,8 +4,9 @@ import re
 from collections import Counter, defaultdict
 from itertools import islice
 
-from .conversation import MAX_TOPICS, TOPIC_ALIASES, search_terms, topic_key
-from .event_filters import FILTER_LABELS as LABELS, STATUSES
+from .event_filters import FILTER_LABELS as LABELS
+from .event_filters import STATUSES
+from .search_topics import MAX_TOPICS, TOPIC_ALIASES, search_terms, topic_key
 
 
 def event_start(row):

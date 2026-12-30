@@ -1,3 +1,5 @@
+export const PAGE_SIZE = 30;
+
 sessionStorage.removeItem("radarManager");
 
 if (location.hash.startsWith("#manage=")) history.replaceState(null, "", location.pathname);
@@ -42,7 +44,7 @@ const browse = {
   expandTopics: false,
   periodView: "全部",
   expandedSites: false,
-  pageSize: 30,
+  pageSize: PAGE_SIZE,
   exclude: false,
   chatVersion: 0,
 };

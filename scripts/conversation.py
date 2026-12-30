@@ -10,122 +10,40 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
 from .discover import NoRedirect
-from .event_filters import AREAS, FILTER_LABELS, FILTER_OPTIONS, REMOTE
-from .search_intent import SOURCES, COMPETITION, HACKATHON, source_request, competition_kinds
+from .event_filters import AREAS, FILTER_LABELS, FILTER_OPTIONS
 from .global_events import PLACES
-from .regions import (
-    CITY_ALIASES,
-    CITY_PROVINCE,
-    PROVINCE_CITIES,
-    PROVINCE_NAMES,
-    province_of,
-)
 from .priority import schedule_info as schedule_info
+from .regions import CITY_PROVINCE, PROVINCE_NAMES, province_of
 from .search import OPTIONS, RATINGS, RULES
 from .search_dates import PERIOD, date_range
-
-
-REGION_PATTERN = re.compile("|".join(sorted(PROVINCE_NAMES, key=len, reverse=True)))
-LOCAL_PLACES = [city for city in PLACES if city not in REMOTE | {"全国", "中国"}]
-CITY_OPTIONS = list(dict.fromkeys([*LOCAL_PLACES, *CITY_PROVINCE]))
-DIRECT_CITIES = {"上海", "北京", "天津", "重庆", "香港", "澳门"}
-REGION_GROUPS = {"江浙沪": ["江苏", "浙江", "上海"], "京津冀": ["北京", "天津", "河北"]}
-
-
-def requested_provinces(question):
-    names = []
-    for group, members in REGION_GROUPS.items():
-        if group in question:
-            names.extend(members)
-    for match in REGION_PATTERN.finditer(question):
-        province = PROVINCE_NAMES[match[0]]
-        if question.startswith(("吉林市", "海南州", "海南藏族自治州"), match.start()):
-            continue
-        names.append(province)
-    return list(dict.fromkeys(names))
-
-
-AMBIGUOUS_CITIES = {
-    "合作",
-    "东方",
-    "来宾",
-    "灯塔",
-    "朝阳",
-    "阿里",
-    "安宁",
-    "大同",
-    "白银",
-    "无为",
-    "兴安",
-}
-
-
-def named_cities(question, province):
-    if province in DIRECT_CITIES:
-        return [province]
-    names = []
-    for city in PROVINCE_CITIES[province]:
-        if city not in question:
-            continue
-        if city == province and city + "市" not in question:
-            continue
-        if city in AMBIGUOUS_CITIES and not (
-            city + "市" in question
-            or city + "地区" in question
-            or province + city in question
-            or province + "省" + city in question
-        ):
-            continue
-        names.append(city)
-    return [
-        name
-        for name in names
-        if not any(name != other and name in other for other in names)
-    ]
-
-
-def regional_filter(question):
-    for full, short in CITY_ALIASES.items():
-        question = question.replace(full, short)
-    provinces = requested_provinces(question)
-    if not provinces:
-        if "吉林市" in question:
-            return dict(area=[], city=["吉林"])
-        if "海南州" in question:
-            return dict(area=[], city=["海南州"])
-        return None
-    if all(name in DIRECT_CITIES for name in provinces):
-        return dict(area=[], city=provinces) if "中国" in question else None
-    if not re.search("全省|全区|不只|不限于|不限城市", question):
-        selected = [named_cities(question, province) for province in provinces]
-        if all(selected):
-            return dict(area=provinces, city=[city for group in selected for city in group])
-    return dict(area=provinces, city=[])
-
-
-def geography(query, changes):
-    region = regional_filter(query)
-    if region:
-        changes.update(region)
-        return region
-    elif re.search("全部地区|不限地区|全球|所有地区|不限城市", query):
-        changes.update(city=[], area=[])
-    else:
-        areas = []
-        exclude_hmt = re.search(r"不(?:包)?含港澳台|排除港澳台|不包括港澳台", query)
-        mainland = exclude_hmt or re.search(r"内地|大陆(?!架)", query)
-        nationwide = re.search(r"全国|中国(?!港澳台)|国内", query) and not mainland
-        if mainland or nationwide:
-            areas.append("中国大陆")
-        if nationwide or ("港澳台" in query and not exclude_hmt):
-            areas.append("港澳台")
-        if "海外" in query and "海外市场" not in query:
-            areas.append("海外")
-        if areas:
-            cities = [name for name in CITY_OPTIONS if name in query and name not in AMBIGUOUS_CITIES]
-            region = dict(area=areas, city=cities)
-            changes.update(region)
-            return region
+from .search_geography import (
+    AMBIGUOUS_CITIES,
+    CITY_OPTIONS,
+    DIRECT_CITIES,
+    LOCAL_PLACES,
+    REGION_GROUPS,
+    geography,
+)
+from .search_geography import named_cities as named_cities
+from .search_geography import regional_filter as regional_filter
+from .search_geography import requested_provinces as requested_provinces
+from .search_intent import (
+    COMPETITION,
+    HACKATHON,
+    SOURCES,
+    competition_kinds,
+    source_request,
+)
+from .search_topics import (
+    MAX_SEARCH_TERMS,
+    MAX_TOPICS,
+    TOPIC_ALIASES,
+    TOPIC_PATTERN,
+    search_terms,
+    topic_key,
+)
+from .search_topics import MAX_TERMS_PER_TOPIC as MAX_TERMS_PER_TOPIC
+from .search_topics import TOPIC_GROUPS as TOPIC_GROUPS
 
 
 def presentation_filters(question):
@@ -216,9 +134,6 @@ ENDPOINT = "https://api.atomclub.cn/v1/chat/completions"
 LOG = logging.getLogger(__name__)
 # DeepSeek enforces the shared context limit using the actual prompt token count.
 MAX_OUTPUT_TOKENS = 393_216
-MAX_TOPICS = 12
-MAX_TERMS_PER_TOPIC = 4
-MAX_SEARCH_TERMS = MAX_TOPICS * MAX_TERMS_PER_TOPIC
 
 
 class InputTooLong(ValueError):
@@ -479,37 +394,9 @@ def normalize_ai_intent(question, changes, generic):
 
 # Each group has a fixed order so equivalent names produce identical share links.
 # Keep narrower subjects (e.g. 大模型安全) separate from the broader concept.
-TOPIC_GROUPS = (
-    ("人工智能安全", "AI安全", "AI 安全", "AI Safety"),
-    ("大模型安全", "LLM安全", "LLM 安全", "LLM Safety"),
-    ("机器人灵巧手", "灵巧手", "dexterous hand"),
-    (
-        "检索增强生成",
-        "RAG",
-        "retrieval augmented generation",
-        "retrieval-augmented generation",
-    ),
-    ("提示词工程", "提示工程", "prompt engineering"),
-    ("模型上下文协议", "MCP", "model context protocol"),
-)
 LITERAL_TOPIC = re.compile(r"关键词|标题|原文|精确匹配|不要扩展|不扩展")
 SUBJECT = re.compile(
     r"(?:关于|围绕)\s*([^，。？！,?!]{1,500}?)(?:相关)?的\s*(?:AI\s*)?活动",
-    re.IGNORECASE,
-)
-
-
-def topic_key(word):
-    return " ".join(unicodedata.normalize("NFKC", word).casefold().split())
-
-
-TOPIC_ALIASES = {topic_key(word): group for group in TOPIC_GROUPS for word in group}
-
-
-TOPIC_PATTERN = re.compile(
-    r"(?<![a-z0-9])(?:"
-    + "|".join(re.escape(word) for word in sorted(TOPIC_ALIASES, key=len, reverse=True))
-    + r")(?![a-z0-9])",
     re.IGNORECASE,
 )
 
@@ -581,15 +468,6 @@ def stable_topics(question, changes):
             if len(groups) == MAX_TOPICS:
                 break
     return labels, search_terms(groups)
-
-
-def search_terms(groups):
-    return [
-        group[i]
-        for i in range(MAX_TERMS_PER_TOPIC)
-        for group in groups
-        if i < len(group)
-    ]
 
 
 CLEAR_DATE = re.compile(

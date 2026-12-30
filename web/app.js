@@ -58,6 +58,7 @@
   }
 
   // ui/stores/browse.js
+  var PAGE_SIZE = 30;
   sessionStorage.removeItem("radarManager");
   if (location.hash.startsWith("#manage=")) history.replaceState(null, "", location.pathname);
   var maxSearchTerms = 48;
@@ -90,7 +91,7 @@
     expandTopics: false,
     periodView: "全部",
     expandedSites: false,
-    pageSize: 30,
+    pageSize: PAGE_SIZE,
     exclude: false,
     chatVersion: 0
   };
@@ -198,7 +199,7 @@
   }
   function restoreSearch(getRows, setDateRange2) {
     const view = history.state;
-    if (Number.isInteger(view?.pageSize) && view.pageSize >= 30 && view.pageSize <= 5e4 && view.pageSize % 30 === 0)
+    if (Number.isInteger(view?.pageSize) && view.pageSize >= PAGE_SIZE && view.pageSize <= 5e4 && view.pageSize % PAGE_SIZE === 0)
       browse.pageSize = view.pageSize;
     browse.expandedSites = view?.expandedSites === true;
     const params = new URLSearchParams(view?.params);
@@ -503,6 +504,81 @@
     if (browse.tab === "discover" && !browse.snapshot) metrics2?.watch(card, item.url);
     return card;
   }
+  function appendCards(cards) {
+    eventList.append(...cards);
+    masonry?.appended(cards);
+    for (const card of cards) cardSizes.observe(card);
+  }
+
+  // ui/components/pagination.js
+  var more = $("#more");
+  var progress = $("#more span");
+  var retry = $("#more button");
+  function watchNextPage({ rows, total, loaded, params, append, reload }) {
+    if (loaded >= total || !loaded) return;
+    const request = new AbortController();
+    let offset = loaded;
+    let lastUrl = rows[offset - 1].url;
+    let busy2 = false;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && retry.hidden) appendPage();
+      },
+      {
+        rootMargin: "0px 0px 480px"
+      }
+    );
+    function stop() {
+      observer.disconnect();
+      request.abort();
+      more.hidden = true;
+      retry.onclick = null;
+    }
+    async function appendPage() {
+      if (busy2 || request.signal.aborted) return;
+      busy2 = true;
+      observer.disconnect();
+      retry.hidden = true;
+      progress.hidden = false;
+      try {
+        let items;
+        if (params) {
+          const page = await api(
+            "events",
+            {
+              ...params,
+              offset
+            },
+            request.signal
+          );
+          if (request.signal.aborted) return;
+          if (!Object.hasOwn(page, "previousUrl")) throw Error("分页数据不完整");
+          if (page.total !== total || page.previousUrl !== lastUrl) {
+            return reload();
+          }
+          items = page.items;
+        } else {
+          items = rows.slice(offset, offset + PAGE_SIZE);
+        }
+        if (!items.length) return stop();
+        append(items, offset + items.length);
+        offset += items.length;
+        lastUrl = items.at(-1).url;
+        if (offset >= total) stop();
+        else observer.observe(more);
+      } catch (error) {
+        if (!request.signal.aborted) retry.hidden = false;
+      } finally {
+        if (!request.signal.aborted) progress.hidden = true;
+        busy2 = false;
+      }
+    }
+    progress.hidden = retry.hidden = true;
+    retry.onclick = appendPage;
+    more.hidden = false;
+    observer.observe(more);
+    return stop;
+  }
 
   // ui/components/controls.js
   var keyword = $(".results input[type=search]");
@@ -790,7 +866,7 @@
             browse.dates[i] = input.value;
             setDateRange(browse.dates);
             syncDateButtons();
-            browse.pageSize = 30;
+            browse.pageSize = PAGE_SIZE;
             render2();
           };
           fields.append(input);
@@ -805,7 +881,7 @@
     check.onchange = () => {
       browse.exclude = check.checked;
       resolvePromotionFilters();
-      browse.pageSize = 30;
+      browse.pageSize = PAGE_SIZE;
       render2();
     };
     label.append(check, " 隐藏疑似商业推广的活动");
@@ -1046,7 +1122,7 @@
     thread.replaceChildren();
     thread.hidden = true;
     browse.chatVersion++;
-    browse.pageSize = 30;
+    browse.pageSize = PAGE_SIZE;
   }
   function recordSearch(total, mode) {
     if (browse.tab === "discover" && !browse.snapshot)
@@ -1062,7 +1138,7 @@
   function updateFilters(initial = false, mode = "filter") {
     if (!initial) cancelKeywordSearch();
     syncDateButtons();
-    if (!initial) browse.pageSize = 30;
+    if (!initial) browse.pageSize = PAGE_SIZE;
     return render(initial, initial ? null : mode);
   }
   function conditionList(includeTopics = true, label = filterTitle, groups = browse.filters) {
@@ -1087,85 +1163,9 @@
       limit
     };
   }
-  var more = $("#more");
-  var progress = $("#more span");
-  var retry = $("#more button");
-  var stopPagination;
-  function watchNextPage(rows, total, remote) {
-    const loaded = Math.min(browse.pageSize, rows.length);
-    if (loaded >= total || !loaded) return;
-    const request = new AbortController();
-    const params = remote ? structuredClone(eventQuery(30)) : null;
-    let offset = loaded;
-    let lastUrl = rows[offset - 1].url;
-    let busy2 = false;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting && retry.hidden) appendPage();
-      },
-      {
-        rootMargin: "0px 0px 480px"
-      }
-    );
-    function stop() {
-      observer.disconnect();
-      request.abort();
-      more.hidden = true;
-      retry.onclick = null;
-    }
-    async function appendPage() {
-      if (busy2 || request.signal.aborted) return;
-      busy2 = true;
-      observer.disconnect();
-      retry.hidden = true;
-      progress.hidden = false;
-      try {
-        let items;
-        if (remote) {
-          const page = await api(
-            "events",
-            {
-              ...params,
-              offset
-            },
-            request.signal
-          );
-          if (request.signal.aborted) return;
-          if (!Object.hasOwn(page, "previousUrl")) throw Error("分页数据不完整");
-          if (page.total !== total || page.previousUrl !== lastUrl) {
-            return render();
-          }
-          items = page.items;
-        } else {
-          items = rows.slice(offset, offset + 30);
-        }
-        if (!items.length) return stop();
-        const saved = favorites();
-        const cards = items.map((item) => eventCard(item, saved, cardActions));
-        eventList.append(...cards);
-        masonry?.appended(cards);
-        for (const card of cards) cardSizes.observe(card);
-        offset += items.length;
-        lastUrl = items.at(-1).url;
-        browse.pageSize = Math.ceil(offset / 30) * 30;
-        saveSearchState2();
-        if (offset >= total) stop();
-        else observer.observe(more);
-      } catch (error) {
-        if (!request.signal.aborted) retry.hidden = false;
-      } finally {
-        if (!request.signal.aborted) progress.hidden = true;
-        busy2 = false;
-      }
-    }
-    stopPagination = stop;
-    progress.hidden = retry.hidden = true;
-    retry.onclick = appendPage;
-    more.hidden = false;
-    observer.observe(more);
-  }
   var searchRequest;
   var typingTimer;
+  var stopPagination;
   function scheduleKeywordSearch() {
     stopSearch();
     typingTimer = setTimeout(() => render(false, "keyword"), 160);
@@ -1185,7 +1185,7 @@
     let rows, total, alternatives, facets;
     if (remote) {
       let page = browse.data;
-      if (!initial || browse.periodView !== "全部" || Object.values(browse.filters).some((v) => v.length) || keyword.value || sort.value !== "date" || browse.dates.some(Boolean) || browse.topics.length || browse.exclude || browse.pageSize > 30) {
+      if (!initial || browse.periodView !== "全部" || Object.values(browse.filters).some((v) => v.length) || keyword.value || sort.value !== "date" || browse.dates.some(Boolean) || browse.topics.length || browse.exclude || browse.pageSize > PAGE_SIZE) {
         const request = searchRequest = new AbortController();
         $(".results").setAttribute("aria-busy", "true");
         try {
@@ -1230,7 +1230,19 @@
       }
       $("#rows").append(empty);
     }
-    watchNextPage(rows, total, remote);
+    stopPagination = watchNextPage({
+      rows,
+      total,
+      loaded: Math.min(browse.pageSize, rows.length),
+      params: remote ? structuredClone(eventQuery(PAGE_SIZE)) : null,
+      reload: () => render(),
+      append(items, loaded) {
+        const saved2 = favorites();
+        appendCards(items.map((item) => eventCard(item, saved2, cardActions)));
+        browse.pageSize = Math.ceil(loaded / PAGE_SIZE) * PAGE_SIZE;
+        saveSearchState2();
+      }
+    });
     const chosen = $("#chosen");
     const visible = {
       ...browse.filters
@@ -1515,13 +1527,13 @@
   $("#filterTitle").append(icon("down"));
   $("#filterTitle").onclick = () => toggleFilters(!$("#filters").hidden);
   keyword.oninput = () => {
-    browse.pageSize = 30;
+    browse.pageSize = PAGE_SIZE;
     saveSearchState2();
     cancelKeywordSearch();
     scheduleKeywordSearch();
   };
   sort.onchange = () => {
-    browse.pageSize = 30;
+    browse.pageSize = PAGE_SIZE;
     render();
   };
   $("#suggest").querySelectorAll("button").forEach(

@@ -1,4 +1,4 @@
-import { browse, remoteLocations, eventStatuses, maxSearchTerms } from "./browse.js";
+import { PAGE_SIZE, browse, remoteLocations, eventStatuses, maxSearchTerms } from "./browse.js";
 
 import { areaSelections, resolvePromotionFilters } from "./filters.js";
 
@@ -53,9 +53,9 @@ function restoreSearch(getRows, setDateRange) {
   const view = history.state;
   if (
     Number.isInteger(view?.pageSize) &&
-    view.pageSize >= 30 &&
+    view.pageSize >= PAGE_SIZE &&
     view.pageSize <= 50000 &&
-    view.pageSize % 30 === 0
+    view.pageSize % PAGE_SIZE === 0
   )
     browse.pageSize = view.pageSize;
   browse.expandedSites = view?.expandedSites === true;

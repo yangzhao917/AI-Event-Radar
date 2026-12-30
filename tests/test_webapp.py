@@ -32,6 +32,47 @@ class ServiceTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
 
+    @patch.dict(os.environ, {}, clear=True)
+    def test_web_contract(self):
+        app = create_app(self.folder, scheduler=False)
+        routes = {rule.rule: rule for rule in app.url_map.iter_rules()}
+        for method, paths in {
+            "GET": (
+                "/", "/<name>", "/admin", "/api/state", "/api/status",
+                "/api/admin/session", "/api/admin/stats", "/api/admin/registrations",
+                "/api/member/session",
+            ),
+            "POST": (
+                "/api/chat", "/api/events", "/api/track", "/api/refresh", "/api/timer",
+                "/api/admin/logout", "/api/member/send", "/api/member/login",
+                "/api/member/logout", "/api/member/favorites",
+            ),
+        }.items():
+            for path in paths:
+                with self.subTest(path=path):
+                    self.assertIn(path, routes)
+                    self.assertEqual(routes[path].methods - {"HEAD", "OPTIONS"}, {method})
+        # Request-size guards depend on these Flask endpoint names.
+        self.assertEqual(routes["/api/chat"].endpoint, "chat")
+        self.assertEqual(routes["/api/member/favorites"].endpoint, "member.favorites")
+
+        client = app.test_client()
+        for path in ("/app.js", "/member.js", "/admin.js"):
+            with self.subTest(path=path), client.get(path) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("javascript", response.mimetype)
+                self.assertTrue(response.cache_control.no_store)
+        state = client.get("/api/state?view=discover")
+        events = client.post("/api/events", json={})
+        for response in (state, events):
+            self.assertEqual(response.status_code, 200)
+            self.assertIsInstance(response.json["items"], list)
+            self.assertIsInstance(response.json["total"], int)
+            self.assertIsInstance(response.json["facets"], dict)
+        self.assertIn("topicGroups", state.json)
+        self.assertIn("citiesByArea", state.json)
+        self.assertIn("alternatives", events.json)
+
     def test_snapshots(self):
         service = Radar(self.folder)
         service.save(sample("上海 免费"), "手动")
