@@ -10,14 +10,33 @@ AI 活动雷达把多个平台的公开活动整理到一张列表里。你可�
 
 ![发现活动首页，包含 AI 对话搜索、城市筛选、全站活动数量和活动列表](docs/screenshots/discovery.jpg)
 
-*截图使用当前版本界面和 2026 年 12 月 29 日的线上数据。活动数量和报名状态会随采集更新。*
+*截图来自 2026 年 12 月 31 日的线上页面。活动数量和报名状态会随采集更新。*
+
+### 浏览活动
+
+首次打开「发现活动」展示 16 场，接近列表底部时自动追加 16 场，直到看完。列表标题旁的数字是全部匹配场次。筛选选项也按全部结果计算，切换条件后从第一批重新开始。
+
+宽屏下，活动卡片分两列排列。左侧筛选栏下方可以查看隐私说明、作者主页和备案信息。向下浏览时，点击右下角的箭头即可返回顶部。
+
+<details>
+<summary>查看桌面端连续加载和左侧页脚</summary>
+
+![滚动后的双列活动列表，左侧显示隐私说明、作者主页和备案信息，右下角可返回顶部](docs/screenshots/waterfall.jpg)
+
+</details>
+
+手机上活动按单列显示。点「筛选条件」展开筛选，点顶部「更多」查看隐私说明、作者主页和备案信息。
+
+| 手机首页 | 更多菜单 |
+| --- | --- |
+| <img src="docs/screenshots/discovery-mobile.png" alt="手机首页的 AI 搜索、筛选和日期选项" width="300"> | <img src="docs/screenshots/mobile-menu.jpg" alt="手机更多菜单展开匿名统计与隐私说明" width="300"> |
 
 ## 找一场适合你的活动
 
 1. 打开[发现活动](https://radar.yangzhao.tech/)，输入「本周进行中的线上活动」。
 2. 追问「改成线下活动」，保留本周和进行中的条件。再问「只看湖北」，可以查全省的活动。
 3. 在「城市」下拉框搜索并多选城市。点击「取消地区限制」可以移除湖北范围，保留已选城市。想看其他日期，可追问「取消日期限制」。
-4. 点击「复制链接」分享当前查询。链接保存筛选条件，活动数量会随采集更新。未登录时，点书签即可收藏到当前浏览器，清除网站数据会删除本机收藏。
+4. 点活动卡片右上角的书签即可收藏。未登录时收藏保存在当前浏览器，清除网站数据会删除本机收藏。
 
 在[我的收藏](https://radar.yangzhao.tech/#saved)用中国大陆手机号登录，登录后可立即浏览活动，本机收藏会在后台合并到账号并去重。网络中断时自动重试，也可在「我的账号」中重试合并。同步成功后清除已合并的本机副本。换设备登录同一账号即可查看，取消收藏也会同步。退出后隐藏云端收藏。公共设备上请先确认本机收藏属于自己，用完后退出。
 
@@ -25,7 +44,7 @@ AI 活动雷达把多个平台的公开活动整理到一张列表里。你可�
 
 例如，打开[湖北活动](https://radar.yangzhao.tech/?area=湖北)，城市下拉框只列出当前有匹配活动的城市。下图中可选武汉和鄂州。
 
-![湖北活动的城市多选下拉框，包含城市搜索、武汉、襄阳、鄂州和列表上方的取消地区限制按钮](docs/screenshots/city-filter.jpg)
+![湖北活动的城市多选下拉框，包含城市搜索、武汉、鄂州和列表上方的取消地区限制按钮](docs/screenshots/city-filter.jpg)
 
 ### 筛选条件怎么组合
 
@@ -46,9 +65,9 @@ AI 活动雷达把多个平台的公开活动整理到一张列表里。你可�
 
 **未结束的活动也可能已经截止报名或满员。** 展开「全部来源」核对不同平台的介绍，点击报名入口查看主办方最新安排。
 
-下图中的上海工作坊由 AIEventNow 和联谱同时收录。展开「全部来源」可以分别查看两篇原文，点击「活动行报名」可进入同一个报名页。
+下图中的上海实战课由 AIEventNow 和联谱同时收录。展开「全部来源」可以分别查看两篇原文，点击「活动行报名」可进入同一个报名页。
 
-![上海工作坊合并后的活动卡片，保留两条来源原文和活动行报名入口](docs/screenshots/sources.jpg)
+![上海实战课合并后的活动卡片，保留两条来源原文和活动行报名入口](docs/screenshots/sources.jpg)
 
 ## 数据来源与更新
 
@@ -154,7 +173,7 @@ npx -y skills@1.10.1 add https://radar.yangzhao.tech/skill/SKILL.md -g -a codex 
 
 前台源码位于 `ui/`，管理后台位于 `ui/admin/`。两者分别按 `pages/`、`components/`、`stores/`、`api/` 组织页面、组件、状态和请求。只改 JS 时可运行 `npm run build:js`，提交对应的 `web/app.js`、`web/member.js`、`web/admin.js` 构建产物，避免直接编辑产物。发布前运行 `npm run check:js`，在内存中重新构建并核对这三个文件。
 
-地区解析维护在 `scripts/search_geography.py`，主题词和同义词扩展维护在 `scripts/search_topics.py`。瀑布流的加载与重试在 `ui/components/pagination.js`，前端每页条数统一使用 `ui/stores/browse.js` 的 `PAGE_SIZE`。
+地区解析维护在 `scripts/search_geography.py`，主题词和同义词扩展维护在 `scripts/search_topics.py`。瀑布流的加载与重试在 `ui/components/pagination.js`，前端 `ui/stores/browse.js` 的 `PAGE_SIZE` 与后端 `scripts/radar_cache.py` 的 `DISCOVERY_PAGE_SIZE` 同为 16。公开列表与登录状态并行加载。「我的收藏」会先确认账号，再读取对应数据。`/api/events` 未传 `limit` 时仍默认返回最多 30 条。
 
 修改页面、组件类名或 `ui/` 中的主题与图标配置后，在仓库根目录执行 `npm ci` 和 `npm run build`。将生成的 `web/style.css`、`web/admin.css`、`web/radar.svg` 和 `skill-install/public/install.css` 随对应页面一起更新。直接使用已构建的文件运行网站无需安装 Node.js。
 
