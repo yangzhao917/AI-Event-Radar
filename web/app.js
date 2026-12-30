@@ -388,8 +388,7 @@ function filterChoice(option) {
 }
 
 function filterPanel(facets) {
-  const scroll = $("#filters").scrollTop,
-    open = $("#filters details")?.open;
+  const scroll = $("#filters").scrollTop;
   syncDateButtons();
   const panel = $("#filters");
   const activeMenu = supportsPopover ? panel.querySelector(".location-menu:popover-open") : null;
@@ -397,8 +396,6 @@ function filterPanel(facets) {
   const listScroll = activeMenu?.querySelector(".switches").scrollTop;
   const focusedLabel = document.activeElement.getAttribute("aria-label");
   panel.replaceChildren();
-  const more = node("details");
-  more.append(node("summary", "人工评级"));
   if (tab === "discover" && !snapshot && (facets.status?.length || periodView !== "全部")) {
     const group = node("div", "", "group"),
       choices = node("div", "", "switches");
@@ -429,9 +426,7 @@ function filterPanel(facets) {
     "tech",
     "business",
     "access",
-    "value",
     "site",
-    ...Object.keys(state.ratings),
   ]) {
     if (!state.labels[name]) continue;
     const block = node("div", "", "group"),
@@ -452,7 +447,7 @@ function filterPanel(facets) {
     const other = [...available].filter((v) => filterLabel(name, v) === "其他");
     const heading = node("div", "", "filter-heading");
     const title = filterTitle(name);
-    heading.append(filterName(title, name in state.ratings ? "stars" : name));
+    heading.append(filterName(title, name));
     block.append(heading);
     const addChoice = (option, values = [option]) => {
       const button = filterChoice(option || "全部");
@@ -468,8 +463,6 @@ function filterPanel(facets) {
           : selected
             ? choices.filter((v) => !values.includes(v))
             : [...choices, ...values];
-        if (!selected && ((name === "value" && option === "商业推广") ||
-            (name === "promotion" && option === "高"))) exclude = false;
         updateFilters();
       };
       buttons.append(button);
@@ -504,7 +497,7 @@ function filterPanel(facets) {
     // have at least one tag, so "其他" alone would be identical to "全部".
     const unknownOnly = !locationFilter && !options.length && !choices.length;
     if ((available.size || choices.length) && !unknownOnly)
-      (name in state.ratings ? more : panel).append(block);
+      panel.append(block);
     if (name === "fee") {
       const range = node("div", "", "group"),
         fields = node("div", "", "switches");
@@ -540,17 +533,14 @@ function filterPanel(facets) {
   };
   label.append(check, " 隐藏疑似商业推广的活动");
   label.hidden = !exclude && facets.promotionFilter?.length !== 2;
-  more.hidden = more.childElementCount === 1;
   panel.append(
     label,
-    more,
     node(
       "p",
       "想看整个省的活动？直接问 AI，比如“湖北有哪些活动？” 同一组选多项，符合其中一项就会显示。选择日期后，只显示已公布开场日期的活动。",
       "note",
     ),
   );
-  more.open = !!open;
   panel.scrollTop = scroll;
   // A selection refreshes all facets. Keep the open list usable for multi-select.
   const menu = activeMenu && document.getElementById(activeMenu.id);
@@ -706,8 +696,8 @@ function updateFilters(initial = false, mode = "filter") {
   if (!initial) pageSize = 30;
   return render(initial, initial ? null : mode);
 }
-function conditionList(includeTopics = true, label = filterTitle) {
-  const choices = Object.entries(filters)
+function conditionList(includeTopics = true, label = filterTitle, groups = filters) {
+  const choices = Object.entries(groups)
     .filter(([, v]) => v.length)
     .map(([k, v]) => label(k) + " · " + selectedLabels(k, v).join(" 或 "));
   if (periodView !== "全部") choices.push(periodView);
@@ -784,12 +774,6 @@ function results() {
   else if (sort.value === "new")
     rows.sort(
       (a, b) => Number(b.change === "新增") - Number(a.change === "新增"),
-    );
-  else if (sort.value && sort.value !== "date")
-    rows.sort(
-      (a, b) =>
-        Number(b.tags.value.includes(sort.value)) -
-        Number(a.tags.value.includes(sort.value)),
     );
   return {
     rows,
@@ -1049,7 +1033,23 @@ async function render(initial = false, mode = null) {
   }
   $("#more").hidden = total <= pageSize;
   const chosen = $("#chosen");
-  const selected = conditionList(false);
+  // A shared link or AI follow-up may still select tags outside the sidebar.
+  const visible = { ...filters };
+  const extra = [];
+  for (const key of ["value", ...Object.keys(state.ratings)]) {
+    const values = visible[key];
+    if (!values?.length) continue;
+    delete visible[key];
+    const label = filterTitle(key) + " · " + selectedLabels(key, values).join(" 或 ");
+    const remove = node("button", label, "topic");
+    remove.setAttribute("aria-label", "取消筛选 " + label);
+    remove.onclick = () => {
+      delete filters[key];
+      updateFilters();
+    };
+    extra.push(remove);
+  }
+  const selected = conditionList(false, filterTitle, visible);
   chosen.textContent = selected.join("　＋　");
   topicLabels().forEach((label, index) => {
     if (index) chosen.append(" 或 ");
@@ -1073,7 +1073,11 @@ async function render(initial = false, mode = null) {
     };
     chosen.append(clearArea);
   }
-  chosen.hidden = !selected.length && !topics.length;
+  for (const button of extra) {
+    if (chosen.hasChildNodes()) chosen.append("　＋　");
+    chosen.append(button);
+  }
+  chosen.hidden = !chosen.hasChildNodes();
   return total;
 }
 function showHealth() {

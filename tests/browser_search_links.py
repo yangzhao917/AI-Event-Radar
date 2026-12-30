@@ -61,6 +61,8 @@ def run(browser):
             return req.fulfill(json=query(rows, calls[-1]))
         if path == "/api/chat":
             chats.append(req.request.post_data_json)
+            if chats[-1]["question"] == "只看技术深度高的活动":
+                return req.fulfill(json=dict(changes=dict(depth=["高"]), reset=False))
             if chats[-1]["question"] == "港澳台活动":
                 return req.fulfill(json=dict(changes=dict(area=["港澳台"]), reset=False, reply="已筛选"))
             if chats[-1]["question"] in ("武汉", "南京"):
@@ -239,16 +241,41 @@ def run(browser):
     for city, areas in (("SA", ["海外"]), ("全国", [china]), ("北京", [china, "北京"])):
         tags = dict(rows[0]["tags"], area=areas, city=[city])
         if city == "北京":
-            tags.update(fee=["免费", "收费"], value=["商业推广"])
+            tags.update(fee=["免费", "收费"], value=["商业推广"], depth=["高"])
         rows.append(dict(rows[0], tags=tags, url="https://example.org/" + city))
     page = open_page(BASE, 1280)
-    expect(page.get_by_text("人工评级", exact=True)).to_be_hidden()
+    expect(page.get_by_label("排序").locator("option")).to_have_text(
+        ["日期优先", "近期交流优先", "最新收录"]
+    )
+    for label in ("人工评级", "活动特点", "技术深度", "嘉宾质量", "人脉价值", "商业推广程度"):
+        expect(page.locator("#filters").get_by_text(label, exact=True)).to_have_count(0)
+    promotion = page.get_by_label("隐藏疑似商业推广的活动")
+    promotion.check()
+    expect(page.locator("output")).to_have_text("4")
+    promotion.uncheck()
+    expect(page.locator("output")).to_have_text("5")
+    page.locator("#chat input").fill("只看技术深度高的活动")
+    page.locator("#chat button").click()
+    expect(page.locator("output")).to_have_text("1")
+    page.get_by_role("button", name="取消筛选 技术深度 · 高").click()
+    expect(page.locator("output")).to_have_text("5")
+    expect(page.locator("#chosen")).to_be_hidden()
     expect(page.get_by_label("报名要求 其他", exact=True)).to_have_count(0)
     expect(page.get_by_text("有免费和收费票", exact=True)).to_have_count(1)
     page.get_by_role("button", name="选择城市").click()
     expect(page.get_by_label("城市 全国", exact=True)).to_have_count(0)
     expect(page.get_by_label("城市 SA", exact=True)).to_have_count(0)
     expect(page.get_by_label("城市 其他", exact=True)).to_have_count(0)
+    page.close()
+    page = open_page(BASE + "?value=商业推广&depth=高&sort=人脉价值", 390)
+    expect(page.get_by_label("排序")).to_have_value("date")
+    expect(page.locator("output")).to_have_text("1")
+    page.get_by_role("button", name="取消筛选 活动特点 · 商业推广").click()
+    expect(page.locator("#chosen")).not_to_contain_text("商业推广")
+    assert calls[-1]["filters"] == {"depth": ["高"]}
+    page.reload()
+    page.get_by_role("button", name="取消筛选 技术深度 · 高").click()
+    expect(page.locator("output")).to_have_text("5")
     page.close()
     page = open_page(BASE + "?value=商业推广&exclude=1", 1280)
     expect(page.locator("output")).to_have_text("4")

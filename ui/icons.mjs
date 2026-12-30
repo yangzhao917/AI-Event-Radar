@@ -30,7 +30,6 @@ const icons = {
   tech: "CodeXml",
   business: "BriefcaseBusiness",
   access: "KeyRound",
-  value: "Gem",
   site: "Globe",
   waves: "Waves",
 };
