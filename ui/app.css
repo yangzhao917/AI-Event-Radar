@@ -16,3 +16,21 @@
     width: calc((100% - 12px) / 2);
   }
 }
+
+#sidebar > footer {
+  position: sticky;
+  top: 1rem;
+}
+#menuLinks footer {
+  @apply text-left text-sm text-base-content mb-0 divide-y divide-base-300;
+}
+#menuLinks :is(summary, a) {
+  @apply py-3 leading-6;
+}
+#menuLinks a {
+  @apply flex items-center justify-between;
+}
+#menuLinks a::after {
+  content: "↗";
+  @apply text-slate-500;
+}

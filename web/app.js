@@ -57,6 +57,37 @@
     $("#alert").textContent = message;
   }
 
+  // ui/components/navigation.js
+  var compact = matchMedia("(width < 901px)");
+  function placeSiteInfo() {
+    const target = compact.matches ? $("#menuLinks") : $("#browse").hidden ? $("main") : $("#sidebar");
+    const info = $("#siteInfo");
+    if (info.parentElement !== target) target.append(info);
+  }
+  function bindNavigation() {
+    const menu = $("#siteMenu");
+    $("#siteMenuButton").onclick = () => menu.showModal();
+    compact.addEventListener("change", () => {
+      menu.close();
+      placeSiteInfo();
+    });
+    placeSiteInfo();
+    const top = $("#backTop");
+    function update() {
+      top.hidden = window.scrollY < Math.min(window.innerHeight, 600);
+    }
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    window.addEventListener("pageshow", update);
+    top.onclick = () => {
+      $(".brand").focus({ preventScroll: true });
+      window.scrollTo({
+        top: 0,
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+      });
+    };
+  }
+
   // ui/stores/browse.js
   var PAGE_SIZE = 30;
   sessionStorage.removeItem("radarManager");
@@ -499,6 +530,7 @@
     details.append(node("p", evidence || "报名要求见原文。"));
     event.append(line, meta, tags);
     if (refs.length > 1) event.append(sources);
+    details.append(node("p", "活动信息以主办方通知为准。"));
     event.append(details);
     card.append(date, event);
     if (browse.tab === "discover" && !browse.snapshot) metrics2?.watch(card, item.url);
@@ -1342,6 +1374,7 @@
     $("#history").hidden = browse.tab !== "history";
     $("#browse").hidden = browse.tab === "history" || browse.tab === "health";
     $("#health").hidden = browse.tab !== "health";
+    placeSiteInfo();
     const stale = browse.data.health.filter((p) => p.stale).length;
     const failed = browse.data.health.filter((p) => p.error).length;
     $("#freshness").hidden = !!browse.snapshot || browse.tab !== "discover" || !(failed || browse.data.expired || browse.data.dedup);
@@ -1517,7 +1550,7 @@
     $("#filters").scrollTop = 0;
     notify();
   };
-  var compact = matchMedia("(max-width:900px)");
+  bindNavigation();
   function toggleFilters(hidden) {
     $("#filters").hidden = hidden;
     $("#filterTitle").setAttribute("aria-expanded", !hidden);

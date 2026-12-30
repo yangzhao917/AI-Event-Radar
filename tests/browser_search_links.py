@@ -130,6 +130,9 @@ def run(browser):
         expect(title).to_have_attribute("aria-expanded", "true" if width > 900 else "false")
         check_layout(mobile, 2 if width == 1440 else 1)
         if width < 640:
+            # Wait for responsive sizing to settle after the viewport change.
+            expect(mobile.locator(".results .heading select")).to_have_css("width", "120px")
+            expect(mobile.locator(".results .heading select")).to_have_css("height", "40px")
             heading, order, search = mobile.locator(".results .heading").evaluate(
                 """el => [el, el.querySelector('select'), el.querySelector('.search')]
                     .map(node => node.getBoundingClientRect().toJSON())"""
@@ -341,6 +344,9 @@ def run(browser):
         expect(page.locator("#rows article")).to_have_count(count)
         assert calls[-1]["offset"] == count - 30 and calls[-1]["limit"] == 30
         check_layout(page, 2)
+    expect(page.locator("#sidebar footer")).to_be_in_viewport(ratio=1)
+    expect(page.locator("#siteMenuButton")).to_be_hidden()
+    expect(page.locator("#backTop")).to_be_visible()
     details = page.locator("#rows article").first.locator("summary").last
     details.click()
     check_layout(page, 2)
@@ -374,6 +380,16 @@ def run(browser):
     check_layout(mobile, 1)
     expect(first.locator("details").last).to_have_attribute("open", "")
     expect(mobile.locator("#more")).to_be_hidden()
+    mobile.locator("#backTop").click()
+    expect(mobile.locator("#siteMenuButton")).to_be_in_viewport()
+    mobile.locator("#siteMenuButton").click()
+    mobile.locator("#siteInfo summary").click()
+    expect(mobile.locator("#menuLinks footer p")).to_be_visible()
+    expect(mobile.locator("#menuLinks a")).to_have_count(2)
+    mobile.keyboard.press("Escape")
+    expect(mobile.locator("#siteMenu")).to_be_hidden()
+    mobile.set_viewport_size({"width": 1024, "height": 720})
+    expect(mobile.locator("#sidebar footer")).to_be_visible()
     mobile.close()
 
     page.get_by_role("button", name="选择城市").click()

@@ -26,9 +26,10 @@ export function memberBookmarks({ api, notify, redraw, sourceUrls, errorMessage 
   function apply(data) {
     account.apply(data);
     button.hidden = data.enabled === false;
+    field("memberLabel").classList.toggle("max-[410px]:sr-only", !!account.member);
     field("memberLabel").textContent = account.member ? "我的账号" : "登录";
     button.title = account.member ? "查看账号与收藏同步" : "手机号登录，同步收藏";
-    field("adminLink").hidden = field("adminEntry").hidden = account.member?.role !== "admin";
+    field("adminEntry").hidden = account.member?.role !== "admin";
     form.hidden = !!account.member;
     field("memberProfile").hidden = !account.member;
     field("memberTitle").textContent = account.member ? "我的账号" : "手机号登录";

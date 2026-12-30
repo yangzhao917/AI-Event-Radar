@@ -1,3 +1,4 @@
+import { placeSiteInfo } from "../components/navigation.js";
 import { PAGE_SIZE, browse } from "../stores/browse.js";
 import { api, errorMessage } from "../api/radar.js";
 import { notify, $, node, fmt } from "../components/dom.js";
@@ -365,6 +366,7 @@ async function load() {
   $("#history").hidden = browse.tab !== "history";
   $("#browse").hidden = browse.tab === "history" || browse.tab === "health";
   $("#health").hidden = browse.tab !== "health";
+  placeSiteInfo();
   const stale = browse.data.health.filter((p) => p.stale).length;
   const failed = browse.data.health.filter((p) => p.error).length;
   $("#freshness").hidden =

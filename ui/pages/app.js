@@ -1,3 +1,4 @@
+import { bindNavigation, compact } from "../components/navigation.js";
 import { icon, $, notify, node } from "../components/dom.js";
 import {
   track,
@@ -92,7 +93,7 @@ $("#reset").onclick = () => {
   notify();
 };
 
-const compact = matchMedia("(max-width:900px)");
+bindNavigation();
 
 function toggleFilters(hidden) {
   $("#filters").hidden = hidden;

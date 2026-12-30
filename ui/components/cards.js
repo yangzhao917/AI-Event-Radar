@@ -181,6 +181,7 @@ function eventCard(
   details.append(node("p", evidence || "报名要求见原文。"));
   event.append(line, meta, tags);
   if (refs.length > 1) event.append(sources);
+  details.append(node("p", "活动信息以主办方通知为准。"));
   event.append(details);
   card.append(date, event);
   if (browse.tab === "discover" && !browse.snapshot) metrics?.watch(card, item.url);
