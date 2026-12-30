@@ -125,10 +125,19 @@ def run(browser):
     mobile = open_page(BASE, 320)
     title = mobile.locator("#filterTitle")
     expect(title).to_have_attribute("aria-expanded", "false")
-    for width in (320, 390, 768, 1024, 1440):
+    for width in (320, 375, 390, 639, 640, 768, 1024, 1440):
         mobile.set_viewport_size(dict(width=width, height=850))
         expect(title).to_have_attribute("aria-expanded", "true" if width > 900 else "false")
         check_layout(mobile, 2 if width == 1440 else 1)
+        if width < 640:
+            heading, order, search = mobile.locator(".results .heading").evaluate(
+                """el => [el, el.querySelector('select'), el.querySelector('.search')]
+                    .map(node => node.getBoundingClientRect().toJSON())"""
+            )
+            assert order["height"] >= 40 and order["width"] >= 120
+            assert order["y"] == heading["y"], (width, order, heading)
+            assert search["y"] >= order["y"] + order["height"]
+            assert search["width"] == heading["width"]
         assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
     mobile.set_viewport_size(dict(width=390, height=850))
     expect(title).to_have_attribute("aria-expanded", "false")
