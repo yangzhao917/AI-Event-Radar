@@ -119,6 +119,7 @@ def run(browser):
     page.locator("#chat button").click()
     expect(page.locator("output")).to_have_text("1")
     active(page, "本周")
+    expect(page.locator("#thread p").last).to_contain_text("找到 1 场活动")
     page.get_by_label("费用 免费", exact=True).click()
     expect(page.locator("#chosen")).to_contain_text("免费")
     with page.expect_response("**/api/events"):
@@ -242,7 +243,7 @@ def run(browser):
         rows.append(dict(rows[0], tags=tags, url="https://example.org/" + city))
     page = open_page(BASE, 1280)
     expect(page.get_by_text("人工评级", exact=True)).to_be_hidden()
-    expect(page.get_by_label("准入 其他", exact=True)).to_have_count(0)
+    expect(page.get_by_label("报名要求 其他", exact=True)).to_have_count(0)
     expect(page.get_by_text("有免费和收费票", exact=True)).to_have_count(1)
     page.get_by_role("button", name="选择城市").click()
     expect(page.get_by_label("城市 全国", exact=True)).to_have_count(0)

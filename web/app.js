@@ -124,19 +124,29 @@ async function api(path, body, signal) {
     }
   }
   const value = res.ok ? await res.json() : await res.json().catch(() => ({}));
+  if (res.status === 413) throw Error("这段话有点长，试试只保留地点、时间和活动主题。");
+  if (path === "refresh" && res.status === 409)
+    throw Error("活动正在更新，完成后会自动刷新页面。");
+  if (path === "chat" && res.status === 503)
+    throw Error("AI 暂时无法完成搜索，请稍后再试，或用关键词和筛选条件找活动。");
   if (!res.ok)
     throw Error(
       value.error ||
-        { 403: "无权修改全站设置", 413: "输入过长，请缩短后重试", 429: "操作频繁，请稍后再试" }[res.status] ||
-        "请求失败，请稍后重试",
+        { 403: "请先登录管理员账号再修改设置。", 429: "操作太频繁了，请稍后再试。" }[res.status] ||
+        "暂时无法完成操作，请稍后再试。",
     );
   return value;
+}
+function errorMessage(error) {
+  return error instanceof TypeError || error instanceof SyntaxError
+    ? "暂时无法连接，请检查网络后重试。"
+    : error.message;
 }
 const guard = (fn) => async (event) => {
   try {
     await fn(event);
   } catch (e) {
-    if (e.name !== "AbortError") notify(e.message);
+    if (e.name !== "AbortError") notify(errorMessage(e));
   }
 };
 function clearConditions() {
@@ -246,6 +256,11 @@ function syncDateButtons() {
   }
 }
 // Group missing information for display while keeping source tags for queries.
+// Keep the original labels in AI context so follow-ups still recognize prior filters.
+const displayLabels = { 活动属性: "活动类型", 准入: "报名要求", 活动价值线索: "活动特点" };
+function filterTitle(key) {
+  return displayLabels[state.labels[key]] || state.labels[key];
+}
 function filterLabel(group, value) {
   if (value === state.unknown || value === "其他") return "其他";
   if (group === "area" && value === "其他地区") return "其他";
@@ -394,7 +409,7 @@ function filterPanel(facets) {
       const btn = filterChoice(option);
       btn.setAttribute("aria-pressed", periodView === option);
       btn.setAttribute("aria-label", "活动状态 " + option);
-      if (option === "进行中") btn.title = "包含尚未开始和正在举办的活动";
+      if (option === "进行中") btn.title = "包括即将开始和正在举办的活动，报名可能已截止";
       btn.onclick = () => {
         periodView = option;
         updateFilters();
@@ -436,7 +451,7 @@ function filterPanel(facets) {
     );
     const other = [...available].filter((v) => filterLabel(name, v) === "其他");
     const heading = node("div", "", "filter-heading");
-    const title = state.labels[name].replace("活动价值线索", "活动价值");
+    const title = filterTitle(name);
     heading.append(filterName(title, name in state.ratings ? "stars" : name));
     block.append(heading);
     const addChoice = (option, values = [option]) => {
@@ -445,8 +460,8 @@ function filterPanel(facets) {
         ? values.some((v) => choices.includes(v))
         : !choices.length;
       button.setAttribute("aria-pressed", selected);
-      button.setAttribute("aria-label", state.labels[name] + " " + button.textContent);
-      if (option === "其他") button.title = "信息未明确或无法归类";
+      button.setAttribute("aria-label", title + " " + button.textContent);
+      if (option === "其他") button.title = "活动介绍中未说明，或不属于以上类别";
       button.onclick = () => {
         filters[name] = !option
           ? []
@@ -523,7 +538,7 @@ function filterPanel(facets) {
     pageSize = 30;
     render();
   };
-  label.append(check, " 排除商业推广信号");
+  label.append(check, " 隐藏疑似商业推广的活动");
   label.hidden = !exclude && facets.promotionFilter?.length !== 2;
   more.hidden = more.childElementCount === 1;
   panel.append(
@@ -531,7 +546,7 @@ function filterPanel(facets) {
     more,
     node(
       "p",
-      "可用 AI 搜索省份、中国大陆、港澳台或海外。同组任选，跨组同时满足。「其他」包含信息未明确或无法归类的活动。日期不明的活动不参与日期筛选。",
+      "想看整个省的活动？直接问 AI，比如“湖北有哪些活动？” 同一组选多项，符合其中一项就会显示。选择日期后，只显示已公布开场日期的活动。",
       "note",
     ),
   );
@@ -691,10 +706,10 @@ function updateFilters(initial = false, mode = "filter") {
   if (!initial) pageSize = 30;
   return render(initial, initial ? null : mode);
 }
-function conditionList(includeTopics = true) {
+function conditionList(includeTopics = true, label = filterTitle) {
   const choices = Object.entries(filters)
     .filter(([, v]) => v.length)
-    .map(([k, v]) => state.labels[k] + " · " + selectedLabels(k, v).join(" 或 "));
+    .map(([k, v]) => label(k) + " · " + selectedLabels(k, v).join(" 或 "));
   if (periodView !== "全部") choices.push(periodView);
   if (dates.some(Boolean))
     choices.push((dates[0] || "不限") + " 至 " + (dates[1] || "不限"));
@@ -797,7 +812,7 @@ function eventCard(item, saved) {
       node("b", item.date.slice(8)),
       node("span", "周" + "日一二三四五六"[new Date(item.date + "T00:00:00Z").getUTCDay()]),
     );
-  else date.append(icon("calendar"), node("span", "待核实"));
+  else date.append(icon("calendar"), node("span", "待定"));
   const link = node("a", item.title || item.text.slice(0, 65));
   link.href = item.url;
   countClick(
@@ -873,14 +888,14 @@ function eventCard(item, saved) {
     );
     if (entry.stale)
       meta.append(
-        node("span", "报名链接沿用 " + fmt(entry.checked), "warning"),
+        node("span", "报名链接上次更新于 " + fmt(entry.checked), "warning"),
       );
     signup.href = entry.url;
     countClick(signup, item, "signup");
     signup.target = "_blank";
     signup.rel = "noreferrer";
     if (entry.checked)
-      signup.title = "公开报名链接采集于 " + fmt(entry.checked);
+      signup.title = "报名链接更新于 " + fmt(entry.checked);
     meta.append(signup);
   }
   const tags = node("div", "", "tags");
@@ -889,11 +904,11 @@ function eventCard(item, saved) {
       ? ["有免费和收费票"] : item.tags[k])
     .filter((v) => v !== state.unknown);
   if (item.priority >= 12 && item.reasons?.length)
-    values.unshift("优先 · " + item.reasons.join(" / "));
+    values.unshift("推荐理由 · " + item.reasons.join(" / "));
   if (item.ended) meta.append(node("span", "已结束", "warning"));
   if (item.stale)
     meta.append(
-      node("span", "沿用 " + fmt(item.lastSuccess) + " 的线索", "warning"),
+      node("span", "信息更新于 " + fmt(item.lastSuccess) + "，请向主办方确认", "warning"),
     );
   else if (item.change) values.unshift(item.change);
   for (const v of values.slice(0, 6)) tags.append(
@@ -902,7 +917,7 @@ function eventCard(item, saved) {
   );
   const details = node("details");
   details.append(
-    node("summary", "查看原始线索与标签依据"),
+    node("summary", "查看活动介绍和标签说明"),
     node("p", item.text),
   );
   for (const text of item.variants || []) details.append(node("p", text));
@@ -925,11 +940,11 @@ function eventCard(item, saved) {
     ref.rel = "noreferrer";
     sources.append(ref, "　");
   }
-  if (item.via) details.append(node("p", "采集自 " + item.via));
+  if (item.via) details.append(node("p", "信息来自 " + item.via));
   const evidence = Object.entries(item.evidence)
     .map(([k, v]) => k + "（" + v + "）")
     .join("、");
-  details.append(node("p", evidence || "暂无明确标签，报名条件须查原页。"));
+  details.append(node("p", evidence || "报名要求请查看主办方的活动页面。"));
   event.append(line, meta, tags);
   if (refs.length > 1) event.append(sources);
   event.append(details);
@@ -982,7 +997,7 @@ async function render(initial = false, mode = null) {
         );
       } catch (e) {
         if (e.name !== "AbortError")
-          notify("查询失败，显示上次结果。" + e.message);
+          notify("没能更新列表，暂时显示上次的结果。" + errorMessage(e));
         return;
       } finally {
         if (request === searchRequest)
@@ -1017,15 +1032,17 @@ async function render(initial = false, mode = null) {
   if (!rows.length) {
     const hint = alternatives?.length
       ? alternatives
-          .map(({ label, count }) => `取消「${label}」可看 ${count} 场`)
+          .map(({ label, count }) => `去掉「${displayLabels[label] || label}」可看 ${count} 场`)
           .join("，或") + "。"
-      : "试试同时放宽多个条件或重置筛选。";
+      : conditionList().length || keyword.value.trim()
+        ? "试试放宽日期或减少筛选条件，也可以点「重置」重新查找。"
+        : "稍后再来看看吧。";
     $("#rows").append(
       node(
         "p",
         tab === "saved" && !saved.size
-          ? "点击活动右侧的书签即可收藏，收藏仅保存在当前浏览器。"
-          : "没有匹配的活动。" + hint,
+          ? "还没有收藏。去「发现活动」点一下活动右侧的书签，就能在这里找到它。"
+          : "暂时没找到符合条件的活动。" + hint,
         "empty",
       ),
     );
@@ -1062,10 +1079,10 @@ async function render(initial = false, mode = null) {
 function showHealth() {
   const section = $("#health");
   section.replaceChildren(
-    node("h2", "渠道监控"),
+    node("h2", "活动来源"),
     node(
       "p",
-      "成功率按每页最近 50 次记录统计。保留上次结果的页面会显示最后成功时间。跨页重复链接在首页合并。",
+      "点击来源名称，查看这个平台的活动。每个页面的成功率按最近 50 次更新计算。",
       "note",
     ),
   );
@@ -1091,7 +1108,7 @@ function showHealth() {
       panel.append(
         node(
           "p",
-          "腾讯云自动识别联谱报名二维码、AIEventNow、WaytoAGI 和 AI Builder Lab 的公开报名链接。同一活动行入口在首页合并，活动行站内搜索仍受限。",
+          "这里展示从其他平台找到的活动行报名入口，未覆盖活动行的全部活动。",
           "note",
         ),
       );
@@ -1102,15 +1119,15 @@ function showHealth() {
       panel.append(
         node(
           "p",
-          "通过公开日历订阅和报名链接采集。已停用 Discover，统计包含已结束场次。",
+          "活动来自 Luma 的公开日历和报名页，数量包含已结束的活动。",
           "note",
         ),
       );
     if (!pages[0].page) {
       panel.append(node("p", pages[0].manual, "note"));
     } else {
-      const refresh = node("button", "单独刷新");
-      refresh.setAttribute("aria-label", "单独刷新 " + site);
+      const refresh = node("button", "刷新此来源");
+      refresh.setAttribute("aria-label", "刷新此来源 " + site);
       refresh.disabled = state.busy;
       refresh.onclick = guard(() => refreshSource(site));
       head.append(refresh);
@@ -1121,15 +1138,15 @@ function showHealth() {
         label.target = "_blank";
         label.rel = "noreferrer";
         const status = page.stale
-          ? "沿用上次"
+          ? "显示上次结果"
           : page.error
-            ? "未成功"
+            ? "更新失败"
             : page.lastSuccess
               ? page.attempts === 0
-                ? "缓存"
+                ? "上次更新"
                 : "正常"
               : page.manual
-                ? "需补查"
+                ? "待确认"
                 : "暂无记录";
         const rate = page.total
           ? Math.round((100 * page.successes) / page.total) +
@@ -1156,7 +1173,7 @@ function showHealth() {
           ),
           node(
             "span",
-            "最后成功 " + (page.lastSuccess ? fmt(page.lastSuccess) : "—"),
+            "上次成功更新 " + (page.lastSuccess ? fmt(page.lastSuccess) : "—"),
           ),
         );
         panel.append(row);
@@ -1178,10 +1195,10 @@ function showHealth() {
 function showHistory() {
   const history = $("#history");
   history.replaceChildren(
-    node("h2", "采集历史"),
+    node("h2", "更新记录"),
     node(
       "p",
-      "每批只记录当时实际采到的链接。按来源历史网址判断新增，变更指列表文字变化。首页沿用失败页面的上次结果，标注近 30 天已结束的活动。",
+      "展开一次更新，查看各平台收录的活动。「新增」表示首次发现的链接，「有变化」表示活动介绍有更新。",
     ),
   );
   function appendRuns(runs) {
@@ -1198,8 +1215,8 @@ function showHistory() {
             run.reason,
             run.count + " 条",
             "新增 " + run.added,
-            "变更 " + run.changed,
-            issues + " 页待补查",
+            "有变化 " + run.changed,
+            issues + " 个页面待确认",
           ].join("　"),
         ),
       );
@@ -1229,7 +1246,7 @@ function showHistory() {
           entry.append(page);
         }
         if (run.count) {
-          const view = node("button", "查看该批活动");
+          const view = node("button", "查看本次收录的活动");
           view.onclick = guard(() => navigate("discover", run.id));
           entry.append(view);
         }
@@ -1259,7 +1276,7 @@ function showHistory() {
     history.append(older);
   }
   if (!state.history.length)
-    history.append(node("p", "尚无记录，点击立即刷新开始采集。"));
+    history.append(node("p", "还没有更新记录。点「立即刷新」获取活动信息。"));
   else history.querySelector("details").open = true;
 }
 function busy(active) {
@@ -1267,7 +1284,9 @@ function busy(active) {
   document
     .querySelectorAll("#health button")
     .forEach((b) => (b.disabled = active));
-  $("#refresh span").textContent = active ? "采集中…" : "立即刷新";
+  const label = active ? "更新中…" : "立即刷新";
+  $("#refresh span").textContent = label;
+  $("#refresh").setAttribute("aria-label", label);
 }
 let pageRequest,
   firstView = true;
@@ -1283,7 +1302,7 @@ function loading() {
   highlight();
   $("#browse").hidden = $("#history").hidden = $("#health").hidden = true;
   $("#loading").textContent = snapshot
-    ? "正在加载历史快照…"
+    ? "正在加载这次收录的活动…"
     : "正在加载" + $("nav .active").textContent.trim() + "…";
   $("#loading").hidden = false;
 }
@@ -1321,38 +1340,36 @@ async function load() {
   $("#freshness").textContent =
     [
       state.dedup
-        ? "未结束 " +
-          state.liveCount +
-          " 场，已合并 " +
-          state.dedup.removed +
-          " 条未结束重复记录"
+        ? "全站进行中 " + state.liveCount + " 场"
         : "",
-      failed ? failed + " 个列表未更新" : "",
-      stale ? stale + " 个沿用上次成功记录" : "",
-      state.expired ? "近 30 天已结束 " + state.expired + " 条" : "",
+      failed ? failed + " 个页面更新失败" : "",
+      stale ? stale + " 个页面显示上次结果" : "",
+      state.expired ? "近 30 天已结束 " + state.expired + " 场" : "",
     ]
       .filter(Boolean)
       .join(" · ") + "　";
-  const check = node("button", "查看渠道", "du-btn-link du-btn-xs");
+  const check = node("button", "查看来源", "du-btn-link du-btn-xs");
   check.onclick = guard(() => navigate("health"));
   $("#freshness").append(check);
-  $("#listTitle").textContent = tab === "saved" ? "我的收藏" : "活动列表";
+  $("#listTitle").textContent = tab === "saved" ? "我的收藏" : snapshot ? "当时收录" : "活动列表";
   const run = state.history.find((r) => r.id === state.active) || {
     checked: state.activeChecked,
   };
   $("#stamp").textContent = run.checked
-    ? "更新时间　" + fmt(run.checked).slice(5)
-    : "尚未采集";
+    ? "更新于 " + fmt(run.checked).slice(5)
+    : "暂无更新";
   $("#intro").textContent =
     tab === "saved"
-      ? "仅显示这台设备当前浏览器的收藏，清除站点数据会移除收藏。"
-      : "收录近 30 天及未来已公布的活动，优先展示中国活动（含港澳台）。";
+      ? "收藏保存在这个浏览器里。清除网站数据后，收藏也会被删除。"
+      : snapshot
+        ? "正在查看过去收录的活动。想了解最新安排，请查看主办方的活动页面。"
+        : "说说你想参加什么活动，地点和时间都可以加上。想缩小范围？试试追问“只看免费的”。";
   $("#snapshot").hidden = !snapshot;
   if (snapshot) {
-    const back = node("button", "返回最新");
+    const back = node("button", "查看最新活动");
     back.onclick = guard(() => navigate("discover"));
     $("#snapshot").replaceChildren(
-      "原始采集快照（未做智能去重） " + fmt(run.checked),
+      fmt(run.checked) + " 收录的活动，同一场活动可能出现多次。",
       back,
     );
   }
@@ -1379,7 +1396,7 @@ async function load() {
     );
   }
   if (!snapshot && state.history.length && state.active !== state.history[0].id)
-    notify("本轮未取得有效结果，首页沿用之前的成功记录。");
+    notify("这次更新没有获取到活动，暂时显示上次的结果。");
 }
 async function navigate(target, id = null) {
   if (state && target === tab && id === snapshot) return;
@@ -1413,7 +1430,7 @@ async function refreshSource(site) {
   busy(true);
   try {
     await api("refresh", site ? { site } : {});
-    notify("正在采集公开列表，完成后自动更新。");
+    notify("正在更新活动，完成后页面会自动刷新。");
     if (state) state.busy = true;
     clearTimeout(pollTimer);
     pollTimer = setTimeout(poll, 1200);
@@ -1444,11 +1461,7 @@ async function poll() {
       await load();
       if (!status.busy && state?.history[0]?.count)
         notify(
-          "本批采到 " +
-            state.history[0].count +
-            " 条，首页未结束 " +
-            state.liveCount +
-            " 条。",
+          "活动已更新，全站有 " + state.liveCount + " 场进行中的活动。",
         );
     }
   } catch (e) {
@@ -1470,12 +1483,12 @@ $("#timer").onclick = guard(async () => {
   $("#interval").onchange();
   $("#enabled").disabled = $("#at").disabled = $("#interval").disabled = !admin;
   const frequency = minutes
-    ? "每 " + minutes + " 分钟采集一次"
-    : "每天 " + state.timer.at + " 采集";
+    ? "每 " + minutes + " 分钟更新一次"
+    : "每天 " + state.timer.at + " 更新";
   $("#saveTimer").hidden = !admin;
   $("#timerInfo").textContent =
-    (state.timer.enabled ? frequency : "当前未启用") +
-    (admin ? "" : "。全站设置由管理入口修改。");
+    (state.timer.enabled ? frequency : "自动更新已关闭") +
+    (admin ? "" : "。只有管理员可以修改更新计划。");
   $("dialog").showModal();
 });
 $("#close").onclick = () => $("dialog").close();
@@ -1488,7 +1501,7 @@ $("#schedule").onsubmit = guard(async (e) => {
     interval_minutes: Number($("#interval").value),
   });
   await load();
-  notify("定时采集设置已保存");
+  notify("自动更新设置已保存。");
 });
 $("#reset").onclick = () => {
   reset();
@@ -1541,7 +1554,7 @@ $("#suggest")
         if ($("#chat button").disabled) return;
         reset();
         stopSearch();
-        $("#chat input").value = b.textContent;
+        $("#chat input").value = b.textContent.trim();
         $("#chat").requestSubmit();
       }),
   );
@@ -1557,10 +1570,10 @@ $("#chat").onsubmit = guard(async (e) => {
     return;
   }
   const version = ++chatVersion;
-  const active = conditionList();
+  const active = conditionList(true, (key) => state.labels[key]);
   if (keyword.value.trim()) active.push("搜索框关键词 · " + keyword.value.trim());
   const context = active.join("，");
-  const answer = node("p", "正在理解你的搜索条件…");
+  const answer = node("p", "正在帮你找活动…");
   thread.hidden = false;
   const preview = question.length > 600 ? question.slice(0, 600) + "…" : question;
   thread.append(node("p", preview), answer);
@@ -1598,21 +1611,20 @@ $("#chat").onsubmit = guard(async (e) => {
     const count = await updateFilters(false, "ai");
     if (version !== chatVersion) return;
     if (count == null) {
-      answer.textContent = "查询已中断，请重试。";
+      answer.textContent = "这次搜索没有完成，请再试一次。";
       return;
     }
     const applied = conditionList();
-    if (keyword.value.trim()) applied.push("搜索框关键词 · " + keyword.value.trim());
+    if (keyword.value.trim()) applied.push("关键词 · " + keyword.value.trim());
     const fallback = data.engine === "本地规则" && data.reply?.includes("已用本地规则")
-      ? data.reply + " " : "";
-    answer.textContent =
-      fallback + (applied.length ? applied.join("，") + "。" : "当前未限制筛选条件。") +
-      "　匹配 " +
-      count +
-      (count ? " 条。可继续补充条件或点重置。" : " 条。" + $("#rows .empty").textContent);
+      ? "AI 暂时不可用，已用基础搜索，请核对筛选条件。" : "";
+    const result = count
+      ? "找到 " + count + " 场活动。" + (applied.length ? "已按“" + applied.join("、") + "”筛选。" : "")
+      : $("#rows .empty").textContent;
+    answer.textContent = fallback + result;
   } catch (error) {
     if (version === chatVersion && !input.value) input.value = question;
-    answer.textContent = error.message;
+    answer.textContent = errorMessage(error);
   } finally {
     button.disabled = false;
     thread.scrollTop = thread.scrollHeight;

@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta content="width=device-width,initial-scale=1" name="viewport" />
-    <title>AI 活动雷达 · 近期与未来</title>
+    <title>AI 活动雷达 · 找沙龙、峰会和竞赛</title>
     <link href="/radar.svg" rel="icon" />
     <link href="/style.css" rel="stylesheet" />
     <script defer="" src="/telemetry.js"></script>
@@ -28,7 +28,7 @@
             class="active du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
             data-tab="discover"
           >
-            <i data-icon="calendar"></i>活动发现</button
+            <i data-icon="calendar"></i>发现活动</button
           ><button
             class="du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
             data-tab="saved"
@@ -38,13 +38,13 @@
             class="du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
             data-tab="history"
           >
-            <i data-icon="layers"></i>采集历史
+            <i data-icon="layers"></i>更新记录
           </button>
           <button
             class="du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
             data-tab="health"
           >
-            <i data-icon="pulse"></i>渠道监控
+            <i data-icon="pulse"></i>活动来源
           </button>
         </nav>
         <div class="actions flex items-center gap-1 sm:gap-3">
@@ -60,7 +60,7 @@
             id="timer"
           >
             <i data-icon="clock"></i
-            ><span class="max-[365px]:sr-only">定时采集</span></button
+            ><span class="max-[365px]:sr-only">自动更新</span></button
           ><button
             aria-label="立即刷新"
             class="solid du-btn du-btn-sm sm:du-btn-md max-sm:px-2 du-btn-primary"
@@ -114,7 +114,7 @@
             <span class="text-primary">AI</span> 找活动
           </h1>
           <p class="sm:text-base text-slate-600" id="intro">
-            发现各地近期和未来的 AI 活动，优先展示中国活动，含港澳台。
+            说说你想参加什么活动，地点和时间都可以加上。想缩小范围？试试追问“只看免费的”。
           </p>
           <div
             aria-live="polite"
@@ -130,7 +130,7 @@
             ><input
               aria-label="AI 对话搜索"
               class="min-w-0 grow text-sm sm:text-base"
-              placeholder="试试：上海周末有哪些免费活动？"
+              placeholder="上海周末有哪些免费活动？"
               required=""
             /><button
               aria-label="发送"
@@ -144,23 +144,23 @@
             class="flex sm:flex-wrap gap-2 items-center text-slate-600 pt-1 max-sm:overflow-x-auto max-sm:pb-1 max-sm:[&_button]:shrink-0"
             id="suggest"
           >
-            <span class="hidden sm:block mr-2">快速试试</span
+            <span class="hidden sm:block mr-2">试试这样问</span
             ><button
               class="du-btn du-btn-sm rounded-full bg-white/80 text-xs sm:text-sm font-medium border-violet-200"
             >
-              上海本周的 AI 技术活动</button
+              上海本周的 AI 沙龙</button
             ><button
               class="du-btn du-btn-sm rounded-full bg-white/80 text-xs sm:text-sm font-medium border-violet-200"
             >
-              港澳台有哪些 AI 活动？</button
+              香港的 AI 活动</button
             ><button
               class="du-btn du-btn-sm rounded-full bg-white/80 text-xs sm:text-sm font-medium border-violet-200"
             >
-              适合创业者的 AI 路演</button
+              适合创业者的路演</button
             ><button
               class="du-btn du-btn-sm rounded-full bg-white/80 text-xs sm:text-sm font-medium border-violet-200"
             >
-              近期免费的 AI 分享会
+              免费的线上分享会
             </button>
           </div>
         </section>
@@ -217,7 +217,7 @@
                   aria-label="关键词"
                   class="min-w-0"
                   maxlength="500"
-                  placeholder="搜索标题、主办方或关键词"
+                  placeholder="搜活动名称、主办方或关键词"
                   type="search"
               /></label>
               <select
@@ -226,7 +226,7 @@
               >
                 <option value="date">日期优先</option>
                 <option value="priority">近期交流优先</option>
-                <option value="new">新增优先</option>
+                <option value="new">最新收录</option>
                 <option>技术深度</option>
                 <option>嘉宾资历</option>
                 <option>人脉价值</option>
@@ -236,7 +236,7 @@
                 class="du-btn du-btn-square max-sm:du-btn-sm max-[370px]:du-btn-xs du-btn-ghost text-slate-500"
                 hidden=""
                 id="copySearch"
-                title="复制筛选链接，包含关键词和主题"
+                title="复制链接，分享当前搜索条件"
                 type="button"
               >
                 <i data-icon="link"></i
@@ -291,7 +291,7 @@
               hidden=""
               id="more"
             >
-              加载更多
+              查看更多活动
             </button>
           </section>
         </div>
@@ -299,8 +299,8 @@
       <footer
         class="text-center text-xs leading-6 text-slate-500 mt-10 [&_a]:text-primary"
       >
-        活动信息来自公开列表，可能重复、过期或不完整。请以主办方最新报名页为准。时间均按上海时区显示。
-        <br />本站通过匿名浏览器标识统计访问来源、停留、滚动、曝光、搜索标签、收藏与点击，可通过浏览器的“请勿跟踪”关闭行为统计。
+        活动时间均为北京时间。活动信息来自公开页面，报名、费用和时间安排请以主办方最新通知为准。
+        <br />我们使用匿名浏览器标识统计访问来源、停留时间、滚动深度、活动展示、搜索标签、收藏和点击。开启浏览器的“请勿跟踪”即可关闭行为统计。
         <a href="/admin">管理后台</a>
         <br /><a
           href="https://bonjour.bio/yangzhao"
@@ -324,7 +324,7 @@
           <h2
             class="flex items-center gap-2 text-base sm:text-lg font-semibold [&_svg]:text-primary [&_svg]:size-5"
           >
-            定时采集
+            自动更新
           </h2>
           <button
             aria-label="关闭"
@@ -342,9 +342,9 @@
             id="enabled"
             type="checkbox"
           />
-          自动采集</label
+          定时更新活动</label
         >
-        <select aria-label="采集频率" class="du-select w-full" id="interval">
+        <select aria-label="更新频率" class="du-select w-full" id="interval">
           <option value="5">每 5 分钟</option>
           <option value="10">每 10 分钟</option>
           <option value="15">每 15 分钟</option>
@@ -353,14 +353,14 @@
           <option value="0">每天定时</option>
         </select>
         <input
-          aria-label="每天采集时间"
+          aria-label="每天更新时间"
           class="du-input w-full"
           id="at"
           required=""
           type="time"
         />
         <p>
-          按上海时间运行，关闭浏览器后仍会执行。任务不会重叠，服务恢复后最多补采一次。
+          更新计划使用北京时间，关闭页面后也会继续执行。
         </p>
         <button class="solid du-btn du-btn-primary w-full" id="saveTimer">
           保存设置

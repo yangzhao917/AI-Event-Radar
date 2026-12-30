@@ -20,10 +20,10 @@
         ><img alt="" height="34" src="/radar.svg" width="34" />AI 活动雷达</a
       >
       <h1 class="font-bold text-base-content text-3xl sm:text-4xl mt-6">
-        让你的 Agent 帮你找活动
+        在 AI 助手里找活动
       </h1>
       <p class="text-base">
-        按来源、竞赛类别、城市、地区、日期、活动状态、线上或线下形式和多个主题查活动，追问时保留其他条件。可分享筛选链接和报名入口，无需配置密钥。
+        安装后，问一句“这周深圳有哪些 AI 活动？”，再追问“只看免费的”。助手会保留城市和时间，帮你整理活动和报名链接。
       </p>
       <section
         class="du-card bg-base-100 border border-base-300 shadow-xs p-5 sm:p-7 gap-3"
@@ -31,15 +31,7 @@
         <h2 class="font-semibold text-xl text-base-content">
           安装 AI 活动雷达 Skill
         </h2>
-        <p>
-          当前版本
-          1.0.4。已安装无版本号的旧版？请先更新一次。新版在每次使用时检查更新，校验通过后自动替换未修改的独立安装文件。
-        </p>
-        <p>
-          自动更新需要宿主允许联网、运行 Python 3 和 OpenSSL
-          并写入技能目录。只读环境可临时使用已验证的新版。检查失败时继续使用本地版本。
-        </p>
-        <p>复制下面的指令，发给支持 Skill 的 Agent，按提示确认安装。</p>
+        <p>复制下方指令，发给支持 Skill 的 AI 助手，按提示确认安装。无需配置 API 密钥。</p>
         <div
           class="du-alert du-alert-soft bg-violet-50 text-violet-950 leading-7 select-all block"
           id="prompt"
@@ -55,8 +47,13 @@
           <a class="du-btn" hidden="" id="codex">在 Codex 中打开 ↗</a>
         </div>
         <small id="status" role="status"
-          >Agent 需要联网和安装技能的权限。若未识别新技能，请重开对话。</small
+          >请允许助手联网并安装技能。安装后如果还不能用，试试新建对话。</small
         >
+        <details>
+          <summary class="cursor-pointer text-primary">当前版本 1.0.4 · 如何自动更新？</summary>
+          <p>每次使用时，助手会检查新版。验证通过后，只更新未修改过的独立安装文件。没有版本号的旧版需要先手动更新一次。</p>
+          <p>自动更新需要联网、运行 Python 3 和 OpenSSL，并有权写入技能目录。无法写入时，仅在本次对话使用已验证的新版。检查失败时继续使用本地版本。</p>
+        </details>
       </section>
       <details
         class="block bg-base-100 border border-base-300 shadow-xs p-5 sm:p-7 space-y-3"

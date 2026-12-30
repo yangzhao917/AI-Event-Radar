@@ -19,7 +19,7 @@ function enableCopy(button, source, result, message) {
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      status.textContent = "浏览器未允许自动复制。请手动复制选中的指令。";
+      status.textContent = "自动复制失败。已选中指令，请手动复制。";
     }
   };
 }
@@ -27,7 +27,7 @@ enableCopy(
   "#copy",
   promptBox,
   "#status",
-  "已复制。粘贴到 Agent 对话中并发送，按提示确认安装。",
+  "安装指令已复制。粘贴到 AI 助手的对话框，发送后按提示确认安装。",
 );
 enableCopy(
   "#copy-cli",
