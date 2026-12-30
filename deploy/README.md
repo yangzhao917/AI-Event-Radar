@@ -70,7 +70,7 @@ Luma 使用 scripts/registrations.py 中配置的 4 个公开主办方日历。�
 首页入口指向 [安装页](https://radar.yangzhao.tech/skill/)。公开版和 ZIP 只需单个 `SKILL.md`，不依赖仓库脚本。仓库自身的 Skill 不允许自动改写 Git 工作区。
 
 1. 修改 `skill-install/public/SKILL.md` 的说明和 `metadata.version`（三段数字，必须递增），同步仓库版 `SKILL.md` 和安装页版本。更新程序和本机报名助手分别维护在 `skill-install/update.py`、`skill-install/signup.py`，打包时自动嵌入，不要手工修改生成段。
-2. 保留已签名的 `skill-install/public/version.json`，打包器会继承旧版本摘要用于保护用户改动。运行 `python3 skill-install/package.py`，再运行 `python3 -m unittest discover -s tests -p 'test_public_skill.py'`。使用装有 Playwright 和 Chrome 的环境运行 `python3 tests/browser_skill_signup.py`，仅向拦截的测试表单提交虚构资料。打包器仅在发布新版本时使用发布机 `~/.config/ai-event-radar/skill-release.pem` 的私钥，保持权限 0600，私钥不入库、不上传。不能用新密钥直接替换已有信任根。
+2. 保留已签名的 `skill-install/public/version.json`，打包器会继承旧版本摘要用于保护用户改动。运行 `python3 skill-install/package.py`，再运行 `python3 -m unittest discover -s tests -p 'test_public_skill.py'`。使用装有 Playwright 和 Chrome 的环境运行 `python3 tests/browser_signup_entries.py` 和 `python3 tests/browser_skill_signup.py`，仅向拦截的测试表单提交虚构资料。打包器仅在发布新版本时使用发布机 `~/.config/ai-event-radar/skill-release.pem` 的私钥，保持权限 0600，私钥不入库、不上传。不能用新密钥直接替换已有信任根。
 3. 将 `skill-install/public/` 中的 index.html、install.js、install.css、SKILL.md 和 ai-event-radar.zip 发布到 `/var/www/ai-event-radar/skill/`，最后原子替换 version.json。勿部署签名程序或密钥。不需重启采集服务。
 4. 用 `python3 -I -S skill-install/update.py skill-install/public/SKILL.md --read-only` 确认线上返回 current 和预期版本。检查下载 ZIP 内文件与公开文件一致。
 

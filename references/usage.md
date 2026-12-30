@@ -89,6 +89,15 @@ python3 "$R/scripts/search.py" current.json --business 企业落地 --kind 工�
 
 按[报名规则](../skill-install/public/SKILL.md#单场报名)核对原始活动和免费场次。仓库版可在独立 Python 环境安装 `python3 -m pip install playwright keyring`，已有 Chrome 可直接使用，也可运行 `python3 -m playwright install chromium`。仅查询无需这些依赖。
 
+| 平台 | 助手可完成的步骤 |
+| --- | --- |
+| 活动行 | 打开票种，只有明确的一种可用免费票时才协助选票 |
+| Luma | 打开报名弹窗，核验零价票及可报名状态 |
+| 魔搭社区 | 识别报名入口，登录、扫码和外链由本人处理 |
+| 腾讯问卷、问卷星、飞书表单及标准网页 | 识别常用字段，经授权填写兼容的空白项 |
+
+仅在网页明确免费、场次唯一且表单兼容时，才可由本人确认后提交一次。登录、验证码、补答问题和同意条款由本人操作。待审核或候补时请等待主办方通知。
+
 - `python3 -I skill-install/signup.py inspect --url "$url"` 只检查公开表单。
 - `python3 -I skill-install/signup.py register --url "$url" --event "$event" --date "$date"` 打开本地窗口。日期为开场日 YYYY-MM-DD。请在活动页和确认页间切换，确认前可以取消。关闭窗口后独立会话结束。
 - `profile` 编辑系统凭据库中的报名资料，`forget` 删除这些资料，不撤销第三方报名。仅填写识别出的空白字段。
