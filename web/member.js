@@ -397,15 +397,25 @@
     setInterval(() => {
       if (account.member && !document.hidden) refresh();
     }, 3e4);
+    let initialSession;
     async function start() {
-      await refresh();
+      initialSession = refresh();
+      await initialSession;
       if (fromAdmin) {
         if (account.member?.role === "admin") location.replace("/admin");
         else if (account.member) notify("当前账号没有管理权限。");
         else showDialog();
       }
     }
-    return { items, matches, toggle, refresh, start, loggedIn: () => !!account.member };
+    return {
+      items,
+      matches,
+      toggle,
+      refresh,
+      start,
+      whenReady: () => initialSession,
+      loggedIn: () => !!account.member
+    };
   }
 
   // ui/pages/member.js

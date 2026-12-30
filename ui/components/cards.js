@@ -67,6 +67,7 @@ function eventCard(
   mark.onclick = guard(async () => {
     mark.disabled = true;
     try {
+      await bookmarks.whenReady();
       const isSaved = mark.getAttribute("aria-pressed") === "true";
       const all = await bookmarks.toggle(item, isSaved);
       activityAction(item, isSaved ? "unsave" : "save");

@@ -55,9 +55,10 @@ function restoreSearch(getRows, setDateRange) {
     Number.isInteger(view?.pageSize) &&
     view.pageSize >= PAGE_SIZE &&
     view.pageSize <= 50000 &&
-    view.pageSize % PAGE_SIZE === 0
+    (view.pageSize % PAGE_SIZE === 0 || view.pageSize % 30 === 0)
   )
-    browse.pageSize = view.pageSize;
+    // Restore the visible prefix of older 30-card history entries as whole pages.
+    browse.pageSize = Math.ceil(view.pageSize / PAGE_SIZE) * PAGE_SIZE;
   browse.expandedSites = view?.expandedSites === true;
   const params = new URLSearchParams(view?.params);
   const text = new URLSearchParams(view?.text);

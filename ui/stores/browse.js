@@ -1,4 +1,5 @@
-export const PAGE_SIZE = 30;
+// Keep the first page aligned with DISCOVERY_PAGE_SIZE in scripts/radar_cache.py.
+export const PAGE_SIZE = 16;
 
 sessionStorage.removeItem("radarManager");
 

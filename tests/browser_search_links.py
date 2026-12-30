@@ -131,13 +131,17 @@ def run(browser):
         check_layout(mobile, 2 if width == 1440 else 1)
         if width < 640:
             # Wait for responsive sizing to settle after the viewport change.
-            expect(mobile.locator(".results .heading select")).to_have_css("width", "120px")
-            expect(mobile.locator(".results .heading select")).to_have_css("height", "40px")
+            mobile.wait_for_function(
+                """() => {
+                  const box = document.querySelector('.results .heading select').getBoundingClientRect();
+                  return box.width >= 120 && box.height >= 40;
+                }"""
+            )
             heading, order, search = mobile.locator(".results .heading").evaluate(
                 """el => [el, el.querySelector('select'), el.querySelector('.search')]
                     .map(node => node.getBoundingClientRect().toJSON())"""
             )
-            assert order["height"] >= 40 and order["width"] >= 120
+            assert order["height"] >= 40 and order["width"] >= 120, (width, order, heading)
             assert order["y"] == heading["y"], (width, order, heading)
             assert search["y"] >= order["y"] + order["height"]
             assert search["width"] == heading["width"]
@@ -339,10 +343,10 @@ def run(browser):
         rows.append(dict(rows[0], tags=tags, url=f"https://example.org/{i}"))
     page = open_page(BASE + "?fee=免费", 1280)
     url = page.url
-    for count in (60, 90):
+    for count in (32, 48):
         page.locator("#more").scroll_into_view_if_needed()
         expect(page.locator("#rows article")).to_have_count(count)
-        assert calls[-1]["offset"] == count - 30 and calls[-1]["limit"] == 30
+        assert calls[-1]["offset"] == count - 16 and calls[-1]["limit"] == 16
         check_layout(page, 2)
     expect(page.locator("#sidebar footer")).to_be_in_viewport(ratio=1)
     expect(page.locator("#siteMenuButton")).to_be_hidden()
@@ -357,12 +361,15 @@ def run(browser):
     search.fill("找不到")
     expect(page.get_by_text("没有匹配的城市")).to_be_visible()
     page.get_by_role("button", name="完成").click()
-    expect(page.locator("#rows article")).to_have_count(90)
+    expect(page.locator("#rows article")).to_have_count(48)
     page.reload()
-    expect(page.locator("#rows article")).to_have_count(90)
+    expect(page.locator("#rows article")).to_have_count(48)
     assert page.url == url
     shared = open_page(url, 1280)
-    expect(shared.locator("#rows article")).to_have_count(30)
+    expect(shared.locator("#rows article")).to_have_count(16)
+    shared.evaluate("history.replaceState({...history.state, pageSize: 30}, '')")
+    shared.reload()
+    expect(shared.locator("#rows article")).to_have_count(32)
     shared.close()
 
     mobile = open_page(url, 390)
@@ -371,10 +378,11 @@ def run(browser):
     mobile.route("**/api/events", lambda route: route.fulfill(status=503, json={}), times=1)
     mobile.locator("#more").scroll_into_view_if_needed()
     expect(mobile.locator("#more button")).to_be_visible()
-    expect(mobile.locator("#rows article")).to_have_count(30)
+    expect(mobile.locator("#rows article")).to_have_count(16)
     mobile.locator("#more button").click()
-    expect(mobile.locator("#rows article")).to_have_count(60)
-    for count in [90, int(mobile.locator("output").inner_text())]:
+    expect(mobile.locator("#rows article")).to_have_count(32)
+    total = int(mobile.locator("output").inner_text())
+    for count in [*range(48, total, 16), total]:
         mobile.locator("#more").scroll_into_view_if_needed()
         expect(mobile.locator("#rows article")).to_have_count(count)
     check_layout(mobile, 1)
@@ -403,7 +411,7 @@ def run(browser):
     expect(page.locator("output")).to_have_text("12")
     expect(page.get_by_role("button", name="选择城市")).to_contain_text("城市11、城市10")
     page.locator("#reset").click()
-    expect(page.locator("#rows article")).to_have_count(30)
+    expect(page.locator("#rows article")).to_have_count(16)
     expect(page.get_by_role("button", name="选择城市")).to_have_text("全部")
     page.close()
     assert not errors, errors

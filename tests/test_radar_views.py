@@ -29,7 +29,7 @@ class RadarViews(unittest.TestCase):
 
     def test_separate_views(self):
         parts = views(self.data)
-        self.assertEqual(30, len(parts["discover"]["items"]))
+        self.assertEqual(16, len(parts["discover"]["items"]))
         self.assertEqual(42, parts["discover"]["total"])
         self.assertEqual([], parts["health"]["items"])
         self.assertEqual([], parts["saved"]["items"])
@@ -142,7 +142,8 @@ class RadarViews(unittest.TestCase):
         rows[3].update(time="14:00–16:00")
         rows[-1].update(date="2030-01-02")
         first_page = views(self.data)["discover"]["items"]
-        self.assertEqual(first_page, query(rows, {})["items"])
+        self.assertEqual(first_page, query(rows, {"limit": 16})["items"])
+        self.assertEqual(30, len(query(rows, {})["items"]))
         self.assertEqual(first_page[:4], [rows[-1], rows[3], rows[2], rows[1]])
         self.assertEqual(query(rows, dict(sort="date", limit=1))["items"], [rows[-1]])
         self.assertEqual(query(rows, dict(limit=50))["items"][-1], rows[0])

@@ -89,7 +89,7 @@
   }
 
   // ui/stores/browse.js
-  var PAGE_SIZE = 30;
+  var PAGE_SIZE = 16;
   sessionStorage.removeItem("radarManager");
   if (location.hash.startsWith("#manage=")) history.replaceState(null, "", location.pathname);
   var maxSearchTerms = 48;
@@ -230,8 +230,8 @@
   }
   function restoreSearch(getRows, setDateRange2) {
     const view = history.state;
-    if (Number.isInteger(view?.pageSize) && view.pageSize >= PAGE_SIZE && view.pageSize <= 5e4 && view.pageSize % PAGE_SIZE === 0)
-      browse.pageSize = view.pageSize;
+    if (Number.isInteger(view?.pageSize) && view.pageSize >= PAGE_SIZE && view.pageSize <= 5e4 && (view.pageSize % PAGE_SIZE === 0 || view.pageSize % 30 === 0))
+      browse.pageSize = Math.ceil(view.pageSize / PAGE_SIZE) * PAGE_SIZE;
     browse.expandedSites = view?.expandedSites === true;
     const params = new URLSearchParams(view?.params);
     const text = new URLSearchParams(view?.text);
@@ -437,6 +437,7 @@
     mark.onclick = guard2(async () => {
       mark.disabled = true;
       try {
+        await bookmarks2.whenReady();
         const isSaved = mark.getAttribute("aria-pressed") === "true";
         const all = await bookmarks2.toggle(item, isSaved);
         activityAction2(item, isSaved ? "unsave" : "save");
@@ -1648,5 +1649,7 @@
   window.addEventListener("hashchange", () => location.reload());
   bindDateButtons(updateFilters);
   loading();
-  bookmarks.start().finally(poll);
+  var session = bookmarks.start();
+  if (browse.tab === "saved" || location.hash === "#admin-login") session.finally(poll);
+  else poll();
 })();

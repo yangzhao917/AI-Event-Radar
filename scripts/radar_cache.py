@@ -12,6 +12,9 @@ from .event_query import collect_facets, event_start, facet_options
 from .search import UNKNOWN
 
 
+DISCOVERY_PAGE_SIZE = 16
+
+
 def encode(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
@@ -31,7 +34,7 @@ def views(data):
         ],
     }
     rows = data["items"]
-    # Discover returns only 30 cards. Build choices from the whole snapshot first.
+    # Discover returns only the first page. Build choices from the whole snapshot first.
     values = defaultdict(Counter)
     cities_by_area = defaultdict(set)
     for row in rows:
@@ -52,7 +55,7 @@ def views(data):
     options["site"] = sorted(values["site"])
     discover = dict(
         base,
-        items=sorted(rows, key=event_start, reverse=True)[:30],
+        items=sorted(rows, key=event_start, reverse=True)[:DISCOVERY_PAGE_SIZE],
         total=len(rows),
         options=options,
         cityCounts=cities,
