@@ -47,8 +47,8 @@ class Radar:
             rows = self.repository.history_page(db, offset)
         return dict(history=rows[:50], more=len(rows) > 50)
 
-    def state(self, run=None, offset=0):
-        current = now()
+    def state(self, run=None, offset=0, *, current=None):
+        current = current or now()
         browsing = run is None
         history, live, health, known, run, result, snapshot, timer = (
             self.repository.snapshot(current, run, offset)
@@ -149,20 +149,30 @@ class Radar:
             self.busy.release()
             raise
 
+    def warm_snapshot(self, current, previous=None):
+        # The scheduler wakes every five seconds. Prepare the next minute before
+        # the boundary, evaluating expiry and day changes at that exact instant.
+        minute = int(current.timestamp() // 60)
+        if current.second >= 52:
+            minute += 1
+            current = datetime.fromtimestamp(minute * 60, TZ)
+        busy = self.busy.locked()
+        key = self.cache.version, minute, busy
+        if key != previous:
+            self.cache.get(
+                "discover", lambda: self.state(current=current), busy, minute=minute
+            )
+        return key
+
     def tick(self):
         delay = threading.Event()
-        warmed_minute = None
+        warmed = None
         while True:
             try:
                 current = now()
                 self.start(current)
-                if (
-                    self.cache.client is not None
-                    and not self.busy.locked()
-                    and current.minute != warmed_minute
-                ):
-                    warmed_minute = current.minute
-                    self.cache.get("discover", self.state, False)
+                if self.cache.client is not None:
+                    warmed = self.warm_snapshot(current, warmed)
             except Exception:
                 traceback.print_exc()
             delay.wait(5)

@@ -93,11 +93,13 @@ class RadarCache:
     def invalidate(self):
         self.version = secrets.token_hex(10)
 
-    def get(self, view, build, busy):
+    def get(self, view, build, busy, *, minute=None):
         if self.client is None:
             return pack(views(build())[view]), "BYPASS"
         # Never use a previous minute's expiry decisions, or pre-review results.
-        prefix = f"radar:{self.version}:{int(time.time() // 60)}:{int(busy)}:"
+        if minute is None:
+            minute = int(time.time() // 60)
+        prefix = f"radar:{self.version}:{minute}:{int(busy)}:"
         try:
             payload = self.client.get(prefix + view)
             if payload is not None:
@@ -111,7 +113,7 @@ class RadarCache:
                 try:
                     with self.client.pipeline() as pipe:
                         for name, value in values.items():
-                            pipe.set(prefix + name, value, ex=65)
+                            pipe.set(prefix + name, value, ex=75)
                         pipe.execute()
                 except self.redis_error:
                     return values[view], "BYPASS"

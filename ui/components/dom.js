@@ -41,6 +41,8 @@ function node(tag, text = "", cls = "") {
   return el;
 }
 
+const iconSheet = document.querySelector(".brand img").getAttribute("src");
+
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "size-4 shrink-0");
@@ -50,7 +52,7 @@ function icon(name) {
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");
   const use = document.createElementNS(svg.namespaceURI, "use");
-  use.setAttribute("href", "/radar.svg#" + name);
+  use.setAttribute("href", iconSheet + "#" + name);
   svg.append(use);
   return svg;
 }

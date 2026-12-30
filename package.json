@@ -2,9 +2,9 @@
   "name": "ai-event-radar-ui",
   "private": true,
   "scripts": {
-    "build": "npm run build:js && tailwindcss -i ui/app.css -o web/style.css --minify && tailwindcss -i ui/admin.css -o web/admin.css --minify && tailwindcss -i ui/install.css -o skill-install/public/install.css --minify && node ui/icons.mjs && node ui/masonry.mjs",
-    "check:js": "node ui/build.mjs --check",
-    "build:js": "node ui/build.mjs"
+    "build": "node ui/build.mjs && tailwindcss -i ui/app.css -o web/style.css --minify && tailwindcss -i ui/admin.css -o web/admin.css --minify && tailwindcss -i ui/install.css -o skill-install/public/install.css --minify && node ui/icons.mjs && node ui/masonry.mjs && node ui/version-assets.mjs",
+    "check:js": "node ui/build.mjs --check && node ui/version-assets.mjs --check",
+    "build:js": "node ui/build.mjs && node ui/version-assets.mjs"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",

@@ -171,7 +171,7 @@ npx -y skills@1.10.1 add https://radar.yangzhao.tech/skill/SKILL.md -g -a codex 
 
 后端由 `scripts/webapp.py` 组装应用。`scripts/controllers/` 处理 HTTP 请求和响应，`scripts/services/` 负责业务规则和事务，`scripts/repositories/` 封装数据访问。保留原有 Flask 启动入口和 API 路径。
 
-前台源码位于 `ui/`，管理后台位于 `ui/admin/`。两者分别按 `pages/`、`components/`、`stores/`、`api/` 组织页面、组件、状态和请求。只改 JS 时可运行 `npm run build:js`，提交对应的 `web/app.js`、`web/member.js`、`web/admin.js` 构建产物，避免直接编辑产物。发布前运行 `npm run check:js`，在内存中重新构建并核对这三个文件。
+前台源码位于 `ui/`，管理后台位于 `ui/admin/`。两者分别按 `pages/`、`components/`、`stores/`、`api/` 组织页面、组件、状态和请求。只改 JS 时可运行 `npm run build:js`，构建会更新脚本和页面引用的资源版本。将发生变化的 `web/` 产物与对应的 HTML 一起提交。发布前运行 `npm run check:js`，检查脚本及首页和后台的静态资源版本。
 
 地区解析维护在 `scripts/search_geography.py`，主题词和同义词扩展维护在 `scripts/search_topics.py`。瀑布流的加载与重试在 `ui/components/pagination.js`，前端 `ui/stores/browse.js` 的 `PAGE_SIZE` 与后端 `scripts/radar_cache.py` 的 `DISCOVERY_PAGE_SIZE` 同为 16。公开列表与登录状态并行加载。「我的收藏」会先确认账号，再读取对应数据。`/api/events` 未传 `limit` 时仍默认返回最多 30 条。
 

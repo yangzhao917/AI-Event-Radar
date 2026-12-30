@@ -38,6 +38,7 @@
     el.className = [cls, elementStyles[tag], componentStyles[cls]].filter(Boolean).join(" ");
     return el;
   }
+  var iconSheet = document.querySelector(".brand img").getAttribute("src");
   function icon(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "size-4 shrink-0");
@@ -47,7 +48,7 @@
     svg.setAttribute("stroke-linejoin", "round");
     svg.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(svg.namespaceURI, "use");
-    use.setAttribute("href", "/radar.svg#" + name);
+    use.setAttribute("href", iconSheet + "#" + name);
     svg.append(use);
     return svg;
   }

@@ -73,6 +73,21 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("citiesByArea", state.json)
         self.assertIn("alternatives", events.json)
 
+    @patch.dict(os.environ, {}, clear=True)
+    def test_warm_next_minute_at_midnight(self):
+        radar = Radar(self.folder)
+        current = datetime(2026, 12, 31, 23, 59, 54, tzinfo=TZ)
+        boundary = datetime(2027, 1, 1, tzinfo=TZ)
+        with patch.object(radar.cache, "get") as get:
+            key = radar.warm_snapshot(current)
+            self.assertEqual(get.call_args.kwargs["minute"], int(boundary.timestamp() // 60))
+            self.assertEqual(get.call_args.args[1]()["today"], "2027-01-01")
+            radar.warm_snapshot(boundary, key)
+            get.assert_called_once()
+            radar.cache.invalidate()
+            radar.warm_snapshot(boundary, key)
+            self.assertEqual(get.call_count, 2)
+
     def test_snapshots(self):
         service = Radar(self.folder)
         service.save(sample("上海 免费"), "手动")
