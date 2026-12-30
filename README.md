@@ -21,7 +21,7 @@ AI 活动雷达把多个平台的公开活动整理到一张列表里。你可�
 
 也可以按来源搜索。「Kaggle 进行中的竞赛」会展示普通竞赛和黑客松。追问「换成魔搭社区」会保留进行中状态，展示魔搭社区进行中的各类活动。若只想看一类，可以明确说「只看黑客松」或「只看普通竞赛」，再切换来源时会保留这项限制。
 
-例如，打开[湖北活动](https://radar.yangzhao.tech/?area=湖北)，城市下拉框只列出当前有匹配活动的城市。下图中可选武汉、襄阳和鄂州。
+例如，打开[湖北活动](https://radar.yangzhao.tech/?area=湖北)，城市下拉框只列出当前有匹配活动的城市。下图中可选武汉和鄂州。
 
 ![湖北活动的城市多选下拉框，包含城市搜索、武汉、襄阳、鄂州和列表上方的取消地区限制按钮](docs/screenshots/city-filter.jpg)
 
@@ -77,7 +77,7 @@ AI 活动雷达把多个平台的公开活动整理到一张列表里。你可�
 <details>
 <summary>查看渠道监控截图 · 各渠道的采集状态、成功率和最近更新时间</summary>
 
-![渠道监控中的公开列表、订阅缓存和报名链接采集状态](docs/screenshots/channels.jpg)
+![渠道监控中的公开列表、成功率和最近采集时间](docs/screenshots/channels.jpg)
 
 </details>
 
@@ -129,6 +129,12 @@ npx -y skills@1.10.1 add https://radar.yangzhao.tech/skill/SKILL.md -g -a codex 
 从 1.0.1 开始，独立安装的 Skill 每次使用先检查[签名版本清单](https://radar.yangzhao.tech/skill/version.json)。无版本号的旧版需先手动更新一次。宿主需允许联网、运行 Python 3 与 OpenSSL 并写入技能目录。检查器只替换已知官方版本的单个文件，保留本地修改，不提权。只读时可使用已验签的本次会话版本，检查失败时继续使用本地规则。仓库版只检查线上查询规则，代码仍通过 Git 更新。
 
 > 用 $ai-event-radar 查未来两周香港、澳门和台北的 AI 技术活动。按日期排序，列出费用、报名要求和所有报名入口。
+
+## 前端组件与构建
+
+活动页、管理后台和 Skill 安装页使用 [daisyUI](https://daisyui.com/)、Tailwind CSS 和 [Lucide](https://lucide.dev/)。样式和图标随项目发布，运行时无需访问外部 CDN。
+
+修改页面、组件类名或 `ui/` 中的主题与图标配置后，在仓库根目录执行 `npm ci` 和 `npm run build`。将生成的 `web/style.css`、`web/admin.css`、`web/radar.svg` 和 `skill-install/public/install.css` 随对应页面一起更新。直接使用已构建的文件运行网站无需安装 Node.js。
 
 ## 本地运行 Web 应用
 

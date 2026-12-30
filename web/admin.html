@@ -1,96 +1,137 @@
 <!doctype html>
+
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="robots" content="noindex,nofollow" />
+    <meta content="width=device-width,initial-scale=1" name="viewport" />
+    <meta content="noindex,nofollow" name="robots" />
     <title>访问统计 · AI 活动雷达</title>
-    <link rel="icon" href="/radar.svg" />
-    <link rel="stylesheet" href="/admin.css" />
-    <script defer src="/admin.js"></script>
+    <link href="/radar.svg" rel="icon" />
+    <link href="/admin.css" rel="stylesheet" />
+    <script defer="" src="/admin.js"></script>
   </head>
-  <body>
-    <header>
-      <nav>
-        <a href="/"><img src="/radar.svg" alt="" />AI 活动雷达</a
-        ><span>管理后台</span><a href="/">返回前台</a
-        ><button hidden id="logout">退出登录</button>
+  <body class="bg-base-200 min-h-screen text-sm antialiased">
+    <header class="bg-base-100 border-b border-base-300">
+      <nav class="du-navbar max-w-7xl mx-auto gap-2 sm:gap-4 flex-wrap px-4">
+        <a class="flex gap-2 items-center text-lg font-bold" href="/"
+          ><img alt="" class="size-8" src="/radar.svg" />AI 活动雷达</a
+        ><span class="hidden sm:block text-slate-500">管理后台</span
+        ><a class="ml-auto text-primary" href="/">返回前台</a
+        ><button class="du-btn" hidden="" id="logout">退出登录</button>
       </nav>
     </header>
-    <main>
-      <p role="alert" id="notice" hidden></p>
-      <section id="login" hidden>
-        <img src="/radar.svg" alt="" width="52" />
-        <h1>管理员登录</h1>
-        <p>使用已授权的手机号登录，查看访问统计和管理定时采集。</p>
-        <form>
+    <main class="max-w-7xl mx-auto px-4 py-6">
+      <p
+        class="du-alert du-alert-warning text-slate-500 leading-6"
+        hidden=""
+        id="notice"
+        role="alert"
+      ></p>
+      <section
+        class="du-card bg-base-100 border border-base-300 shadow-xs p-5 sm:p-7 max-w-md mx-auto mt-6 sm:mt-16 gap-4"
+        hidden=""
+        id="login"
+      >
+        <img alt="" src="/radar.svg" width="52" />
+        <h1 class="font-bold text-2xl">管理员登录</h1>
+        <p class="text-slate-500 leading-6">
+          使用已授权的手机号登录，查看访问统计和管理定时采集。
+        </p>
+        <form class="grid gap-3">
           <label for="phone">手机号</label
           ><input
-            required
-            id="phone"
-            type="tel"
-            inputmode="numeric"
             autocomplete="tel-national"
+            class="du-input w-full min-w-0"
+            id="phone"
+            inputmode="numeric"
             maxlength="11"
             pattern="1[3-9][0-9]{9}"
             placeholder="请输入 11 位手机号"
+            required=""
+            type="tel"
           />
           <label for="code">短信验证码</label>
-          <div class="row">
+          <div class="row flex gap-2 items-center">
             <input
-              required
+              autocomplete="one-time-code"
+              class="du-input w-full min-w-0"
               id="code"
               inputmode="numeric"
-              autocomplete="one-time-code"
               maxlength="6"
               pattern="[0-9]{6}"
               placeholder="6 位验证码"
-            /><button type="button" id="send">获取验证码</button>
+              required=""
+            /><button class="du-btn" id="send" type="button">获取验证码</button>
           </div>
-          <button class="primary" type="submit">登录后台</button>
-          <p role="status" id="message">验证码 5 分钟内有效。</p>
+          <button class="primary du-btn du-btn-primary" type="submit">
+            登录后台
+          </button>
+          <p class="text-slate-500 leading-6" id="message" role="status">
+            验证码 5 分钟内有效。
+          </p>
         </form>
       </section>
-      <section id="dashboard" hidden>
-        <div class="row top">
+      <section
+        class="space-y-4 [&_article]:du-card [&_article]:bg-base-100 [&_article]:border [&_article]:border-base-300 [&_article]:p-5 [&_article]:min-w-0 [&_article]:gap-2 [&_article]:overflow-x-auto [&_article>div]:shrink-0 [&_h3]:font-semibold [&_h3]:text-base [&_strong]:text-xl [&_small]:text-slate-500 [&_a]:text-primary [&_summary]:cursor-pointer [&_summary]:text-primary"
+        hidden=""
+        id="dashboard"
+      >
+        <div
+          class="row top flex gap-2 items-center justify-between flex-wrap [&_a]:text-primary"
+        >
           <div>
-            <h1>访问统计</h1>
-            <p id="stamp"></p>
+            <h1 class="font-bold text-2xl">访问统计</h1>
+            <p class="text-slate-500 leading-6" id="stamp"></p>
           </div>
-          <div class="row">
-            <a href="/#timer">定时采集</a><button id="reload">刷新数据</button>
+          <div class="row flex gap-2 items-center">
+            <a href="/#timer">定时采集</a
+            ><button class="du-btn" id="reload">刷新数据</button>
           </div>
         </div>
-        <div class="row periods">
-          <button value="today">今日</button
-          ><button value="yesterday">昨日</button
-          ><button value="week">近 7 天</button
-          ><button value="month">近 30 天</button>
+        <div
+          class="row periods flex gap-2 items-center flex-wrap [&_button]:du-btn-sm [&_button[aria-pressed=true]]:bg-primary! [&_button[aria-pressed=true]]:text-white!"
+        >
+          <button class="du-btn" value="today">今日</button
+          ><button class="du-btn" value="yesterday">昨日</button
+          ><button class="du-btn" value="week">近 7 天</button
+          ><button class="du-btn" value="month">近 30 天</button>
         </div>
-        <div id="cards" class="grid"></div>
-        <p id="coverage"></p>
+        <div
+          class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-5 wrap-anywhere"
+          id="cards"
+        ></div>
+        <p class="text-slate-500 leading-6" id="coverage"></p>
         <article>
-          <h2>访问趋势</h2>
-          <p><b>●</b> 浏览量 PV　<span class="uv">●</span> 独立访客 UV</p>
-          <div id="trend"></div>
+          <h2 class="text-xl font-bold pt-2">访问趋势</h2>
+          <p class="text-slate-500 leading-6">
+            <b class="text-primary">●</b> 浏览量 PV　<span
+              class="uv text-accent"
+              >●</span
+            >
+            独立访客 UV
+          </p>
+          <div class="flex gap-3 overflow-x-auto pb-3" id="trend"></div>
         </article>
-        <h2>浏览与互动</h2>
-        <div id="engagement" class="grid"></div>
-        <p id="depthNote"></p>
-        <div class="grid tables">
+        <h2 class="text-xl font-bold pt-2">浏览与互动</h2>
+        <div
+          class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
+          id="engagement"
+        ></div>
+        <p class="text-slate-500 leading-6" id="depthNote"></p>
+        <div class="grid tables gap-4 lg:grid-cols-2">
           <article>
             <h3>访问 → 报名点击 · 独立访客</h3>
             <div id="funnel"></div>
-            <p id="signupSummary"></p>
+            <p class="text-slate-500 leading-6" id="signupSummary"></p>
             <details class="breakdown">
               <summary>报名前的行为与完整路径</summary>
               <div id="beforeSignup"></div>
-              <p>
+              <p class="text-slate-500 leading-6">
                 按所选时段首次报名点击划分。查看和收藏只匹配同一场活动，各行可能重叠。
               </p>
               <h4>包含搜索、查看和收藏的完整路径</h4>
               <div id="orderedSteps"></div>
-              <p>
+              <p class="text-slate-500 leading-6">
                 仅统计按顺序走完各步的人，供分析长路径使用。直接报名同样计入上方转化率。
               </p>
             </details>
@@ -98,39 +139,48 @@
           <article>
             <h3>访客留存</h3>
             <div id="retention"></div>
-            <p>
+            <p class="text-slate-500 leading-6">
               按回访日筛选，仅计算已结束的自然日。分母为对应天数前首次访问活动列表的访客。暂无完整观察日时显示“待观察”。
             </p>
           </article>
           <article>
             <h3>常见访问路径 · 次</h3>
             <div id="paths"></div>
-            <p>
+            <p class="text-slate-500 leading-6">
               连续相同动作合并，展示前六步。操作间隔超过 30 分钟开始新会话。
             </p>
           </article>
           <article>
             <h3>Skill 安装与下载</h3>
             <div id="skill"></div>
-            <p id="files"></p>
+            <p class="text-slate-500 leading-6" id="files"></p>
           </article>
         </div>
         <article>
           <h3>活动表现 · 前 15 场</h3>
           <div id="activities"></div>
-          <p>
+          <p class="text-slate-500 leading-6">
             同页同场只计一次曝光。卡片至少一半可见并持续 1
             秒，或发生主动操作时计入。点击率按曝光中打开原文或报名入口的比例计算。
           </p>
         </article>
-        <h2>内容与受众</h2>
-        <div id="ranks" class="grid"></div>
-        <h2>AI 用量与费用</h2>
-        <div id="models" class="grid"></div>
-        <p id="pricing"></p>
-        <h2>服务运行</h2>
-        <div id="performance" class="grid"></div>
-        <div class="grid tables">
+        <h2 class="text-xl font-bold pt-2">内容与受众</h2>
+        <div
+          class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere max-md:grid-cols-1!"
+          id="ranks"
+        ></div>
+        <h2 class="text-xl font-bold pt-2">AI 用量与费用</h2>
+        <div
+          class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
+          id="models"
+        ></div>
+        <p class="text-slate-500 leading-6" id="pricing"></p>
+        <h2 class="text-xl font-bold pt-2">服务运行</h2>
+        <div
+          class="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 wrap-anywhere"
+          id="performance"
+        ></div>
+        <div class="grid tables gap-4 lg:grid-cols-2">
           <article>
             <h3>请求分布</h3>
             <div id="routes"></div>
@@ -140,7 +190,7 @@
             <div id="recent"></div>
           </article>
         </div>
-        <footer>
+        <footer class="text-slate-500 leading-6">
           行为分析从新埋点启用时开始，旧记录无法补齐行为路径。PV
           按活动首页加载计数，新版 UV
           按所选时段内的匿名浏览器标识去重。地域为离线 IP

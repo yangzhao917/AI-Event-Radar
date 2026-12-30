@@ -1,0 +1,18 @@
+@import "tailwindcss" source(none);
+@plugin "daisyui" {
+  themes: light --default;
+  prefix: "du-";
+  logs: false;
+}
+@plugin "daisyui/theme" {
+  name: "light";
+  default: true;
+  --color-primary: #7140e6;
+  --color-primary-content: white;
+  --color-base-100: white;
+  --color-base-200: #f6f7fc;
+  --color-base-300: #e3e5f0;
+  --color-base-content: #1c1b39;
+  --radius-box: 1rem;
+  --radius-field: .575rem;
+}

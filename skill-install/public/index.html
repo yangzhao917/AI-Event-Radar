@@ -1,64 +1,103 @@
 <!doctype html>
+
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta content="width=device-width,initial-scale=1" name="viewport" />
     <title>安装 Agent Skill · AI 活动雷达</title>
-    <link rel="icon" href="/radar.svg" />
-    <link rel="stylesheet" href="install.css" />
-    <script defer src="/telemetry.js"></script>
-    <script defer src="install.js"></script>
+    <link href="/radar.svg" rel="icon" />
+    <link href="install.css" rel="stylesheet" />
+    <script defer="" src="/telemetry.js"></script>
+    <script defer="" src="install.js"></script>
   </head>
-  <body>
-    <main>
-      <a href="/" class="brand"
-        ><img src="/radar.svg" alt="" width="34" height="34" />AI 活动雷达</a
+  <body
+    class="min-h-screen bg-linear-to-b from-violet-100 via-base-200 to-base-200 text-sm text-slate-600 leading-6 antialiased"
+  >
+    <main class="max-w-3xl mx-auto px-4 py-8 sm:py-14 space-y-5 wrap-anywhere">
+      <a
+        class="brand inline-flex items-center gap-2 font-bold text-xl text-base-content"
+        href="/"
+        ><img alt="" height="34" src="/radar.svg" width="34" />AI 活动雷达</a
       >
-      <h1>让你的 Agent 帮你找活动</h1>
-      <p>
+      <h1 class="font-bold text-base-content text-3xl sm:text-4xl mt-6">
+        让你的 Agent 帮你找活动
+      </h1>
+      <p class="text-base">
         按来源、竞赛类别、城市、地区、日期、活动状态、线上或线下形式和多个主题查活动，追问时保留其他条件。可分享筛选链接和报名入口，无需配置密钥。
       </p>
-      <section>
-        <h2>安装 AI 活动雷达 Skill</h2>
-        <p>当前版本 1.0.4。已安装无版本号的旧版？请先更新一次。新版在每次使用时检查更新，校验通过后自动替换未修改的独立安装文件。</p>
-        <p>自动更新需要宿主允许联网、运行 Python 3 和 OpenSSL 并写入技能目录。只读环境可临时使用已验证的新版。检查失败时继续使用本地版本。</p>
+      <section
+        class="du-card bg-base-100 border border-base-300 shadow-xs p-5 sm:p-7 gap-3"
+      >
+        <h2 class="font-semibold text-xl text-base-content">
+          安装 AI 活动雷达 Skill
+        </h2>
+        <p>
+          当前版本
+          1.0.4。已安装无版本号的旧版？请先更新一次。新版在每次使用时检查更新，校验通过后自动替换未修改的独立安装文件。
+        </p>
+        <p>
+          自动更新需要宿主允许联网、运行 Python 3 和 OpenSSL
+          并写入技能目录。只读环境可临时使用已验证的新版。检查失败时继续使用本地版本。
+        </p>
         <p>复制下面的指令，发给支持 Skill 的 Agent，按提示确认安装。</p>
-        <div id="prompt" tabindex="0">
+        <div
+          class="du-alert du-alert-soft bg-violet-50 text-violet-950 leading-7 select-all block"
+          id="prompt"
+          tabindex="0"
+        >
           请从 https://radar.yangzhao.tech/skill/SKILL.md 安装 ai-event-radar
           到当前用户的技能目录。先检查文件是该技能的
-          Markdown，已有同名技能时先核对是否有本地修改，不要覆盖个人改动。安装后用它查询未来两周深圳的免费 AI
-          活动，附上报名入口。
+          Markdown，已有同名技能时先核对是否有本地修改，不要覆盖个人改动。安装后用它查询未来两周深圳的免费
+          AI 活动，附上报名入口。
         </div>
-        <div class="actions">
-          <button id="copy">复制安装指令</button>
-          <a id="codex" hidden>在 Codex 中打开 ↗</a>
+        <div class="actions flex gap-3 flex-wrap">
+          <button class="du-btn du-btn-primary" id="copy">复制安装指令</button>
+          <a class="du-btn" hidden="" id="codex">在 Codex 中打开 ↗</a>
         </div>
         <small id="status" role="status"
           >Agent 需要联网和安装技能的权限。若未识别新技能，请重开对话。</small
         >
       </section>
-      <details>
-        <summary>用一条命令安装到 Codex</summary>
+      <details
+        class="block bg-base-100 border border-base-300 shadow-xs p-5 sm:p-7 space-y-3"
+      >
+        <summary
+          class="cursor-pointer font-semibold text-base-content text-base"
+        >
+          用一条命令安装到 Codex
+        </summary>
         <p>
           适用于已安装 Node.js 的电脑。在终端或 Agent
           中执行，安装到当前用户目录。执行前请确认没有需要保留的同名技能。
         </p>
         <code
+          class="block bg-base-200 text-base-content rounded-lg p-4 select-all"
           >npx -y skills@1.10.1 add https://radar.yangzhao.tech/skill/SKILL.md
           -g -a codex -y</code
         >
-        <button id="copy-cli">复制安装命令</button>
-        <small role="status" id="cli-status"></small>
+        <button class="du-btn" id="copy-cli">复制安装命令</button>
+        <small id="cli-status" role="status"></small>
       </details>
       <p>
         本页匿名统计浏览、指令复制和下载点击。可在浏览器开启“请勿跟踪”关闭行为统计。
       </p>
-      <footer>
+      <footer class="flex flex-wrap gap-x-4 gap-y-2 text-primary">
         <a href="SKILL.md">查看 Skill 原文</a
-        ><a href="ai-event-radar.zip" download>下载 ZIP 安装包</a
+        ><a download="" href="ai-event-radar.zip">下载 ZIP 安装包</a
         ><a href="/">返回活动列表</a>
-        <a href="https://bonjour.bio/yangzhao" target="_blank" rel="noopener noreferrer">Made by Yang Zhao</a>
-        <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">鄂ICP备18000030号-4</a>
+        <a
+          href="https://bonjour.bio/yangzhao"
+          rel="noopener noreferrer"
+          target="_blank"
+          >Made by Yang Zhao</a
+        >
+        <a
+          class="icp"
+          href="https://beian.miit.gov.cn/"
+          rel="noopener noreferrer"
+          target="_blank"
+          >鄂ICP备18000030号-4</a
+        >
       </footer>
     </main>
   </body>

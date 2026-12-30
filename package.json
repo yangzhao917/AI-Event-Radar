@@ -1,0 +1,13 @@
+{
+  "name": "ai-event-radar-ui",
+  "private": true,
+  "scripts": {
+    "build": "tailwindcss -i ui/app.css -o web/style.css --minify && tailwindcss -i ui/admin.css -o web/admin.css --minify && tailwindcss -i ui/install.css -o skill-install/public/install.css --minify && node ui/icons.mjs"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "daisyui": "^5.8.3",
+    "lucide": "^1.97.0",
+    "tailwindcss": "^4.3.5"
+  }
+}

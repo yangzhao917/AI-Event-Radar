@@ -13,3 +13,7 @@ pick.html
 *.sqlite3*
 
 !skill-install/public/version.json
+
+node_modules/
+!package.json
+!package-lock.json

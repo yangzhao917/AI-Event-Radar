@@ -149,7 +149,8 @@ function cards(id, data) {
   );
 }
 function meter(n, max) {
-  const m = el("meter");
+  const m = el("progress");
+  m.className = "du-progress du-progress-primary w-full";
   m.max = Math.max(1, max);
   m.value = n;
   return m;
@@ -160,7 +161,7 @@ function rank(name, items) {
   if (!items.length) a.append(el("p", "这段时间暂无记录"));
   for (const x of items) {
     const line = el("div");
-    line.className = "rank";
+    line.className = "rank flex gap-3 justify-between [&_span]:truncate";
     line.title = x.label;
     line.append(el("span", x.label), el("b", format(x.n)));
     a.append(line, meter(x.n, items[0].n));
@@ -169,6 +170,7 @@ function rank(name, items) {
 }
 function table(id, head, rows) {
   const table = el("table");
+  table.className = "du-table du-table-sm du-table-zebra [&_th]:whitespace-nowrap [&_td]:max-w-sm [&_td]:wrap-anywhere";
   for (const [i, values] of [head, ...rows].entries()) {
     const row = el("tr");
     row.append(...values.map((x) => el(i ? "td" : "th", x)));
@@ -219,7 +221,7 @@ function showBehavior(d) {
     $(selector).replaceChildren(
       ...steps.map(([name, n], i) => {
         const row = el("div");
-        row.className = "stage";
+        row.className = "stage grid gap-1 mb-3";
         row.append(
           el("span", name),
           meter(n, steps[0][1]),
@@ -321,7 +323,8 @@ async function load() {
     ...d.trend.map((x, i) => {
       const bar = el("div"),
         pair = el("div");
-      bar.className = "bar";
+      bar.className = "bar min-w-14 text-center grow space-y-2 [&_progress:last-child]:du-progress-accent";
+      pair.className = "flex gap-1 justify-center h-24 [&_progress]:[writing-mode:vertical-lr] [&_progress]:rotate-180 [&_progress]:h-24 [&_progress]:w-2";
       bar.title = x.label + " · PV " + x.pv + " · UV " + visitors(x);
       pair.append(meter(x.pv, max), meter(x.uv, max));
       bar.append(

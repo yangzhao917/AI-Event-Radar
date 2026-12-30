@@ -1,0 +1,3 @@
+@import "./theme.css";
+@source "../skill-install/public/index.html";
+@source "../skill-install/public/install.js";

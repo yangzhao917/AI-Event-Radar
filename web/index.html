@@ -1,96 +1,229 @@
 <!doctype html>
+
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta content="width=device-width,initial-scale=1" name="viewport" />
     <title>AI 活动雷达 · 近期与未来</title>
-    <link rel="icon" href="/radar.svg" />
-    <link rel="stylesheet" href="/style.css" />
-    <script defer src="/telemetry.js"></script>
-    <script defer src="/app.js"></script>
+    <link href="/radar.svg" rel="icon" />
+    <link href="/style.css" rel="stylesheet" />
+    <script defer="" src="/telemetry.js"></script>
+    <script defer="" src="/app.js"></script>
   </head>
-  <body>
-    <header>
-      <div class="top">
-        <a href="/" class="brand"><img src="/radar.svg" alt="" />AI 活动雷达</a>
-        <nav>
-          <button data-tab="discover" class="active">
+  <body class="min-h-screen bg-base-200 text-sm antialiased">
+    <header class="bg-base-100 border-b border-base-300">
+      <div
+        class="top du-navbar mx-auto max-w-[1440px] px-4 lg:px-7 gap-2 lg:gap-6 flex-wrap justify-between py-3"
+      >
+        <a
+          class="brand flex items-center gap-2 font-bold text-base sm:text-xl whitespace-nowrap"
+          href="/"
+          ><img alt="" class="size-7 sm:size-8" src="/radar.svg" />AI
+          活动雷达</a
+        >
+        <nav
+          class="du-tabs max-[370px]:[&_svg]:hidden order-last lg:order-none items-center gap-1 w-full lg:w-auto justify-between"
+        >
+          <button
+            class="active du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
+            data-tab="discover"
+          >
             <i data-icon="calendar"></i>活动发现</button
-          ><button data-tab="saved"><i data-icon="bookmark"></i>我的收藏</button
-          ><button data-tab="history">
+          ><button
+            class="du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
+            data-tab="saved"
+          >
+            <i data-icon="bookmark"></i>我的收藏</button
+          ><button
+            class="du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
+            data-tab="history"
+          >
             <i data-icon="layers"></i>采集历史
           </button>
-          <button data-tab="health"><i data-icon="pulse"></i>渠道监控</button>
-          <span id="indicator" aria-hidden="true"></span>
-        </nav>
-        <div class="actions">
-          <a class="skill" href="/skill/" aria-label="安装 Agent Skill"
-            ><i data-icon="install"></i><span>安装 </span>Skill</a
+          <button
+            class="du-tab text-slate-600 gap-1.5 text-xs sm:text-sm font-medium px-1.5 sm:px-3 rounded-lg aria-[current=page]:bg-violet-100 aria-[current=page]:text-primary"
+            data-tab="health"
           >
-          <button id="timer"><i data-icon="clock"></i>定时采集</button
-          ><button class="solid" id="refresh">
-            <i data-icon="refresh"></i><span>立即刷新</span>
+            <i data-icon="pulse"></i>渠道监控
+          </button>
+        </nav>
+        <div class="actions flex items-center gap-1 sm:gap-3">
+          <a
+            aria-label="安装 Agent Skill"
+            class="skill du-btn du-btn-sm sm:du-btn-md max-sm:px-2 bg-base-100"
+            href="/skill/"
+            ><i data-icon="install"></i
+            ><span class="hidden sm:inline">安装 </span>Skill</a
+          >
+          <button
+            class="du-btn du-btn-sm sm:du-btn-md max-sm:px-2 bg-base-100"
+            id="timer"
+          >
+            <i data-icon="clock"></i
+            ><span class="max-[365px]:sr-only">定时采集</span></button
+          ><button
+            aria-label="立即刷新"
+            class="solid du-btn du-btn-sm sm:du-btn-md max-sm:px-2 du-btn-primary"
+            id="refresh"
+          >
+            <i data-icon="refresh"></i
+            ><span class="hidden sm:inline">立即刷新</span>
           </button>
         </div>
       </div>
     </header>
-    <main>
-      <div id="loading" role="status">正在加载活动…</div>
-      <div id="alert" role="status" hidden></div>
-      <section id="health" hidden></section>
-      <div id="history" hidden></div>
-      <div id="browse" hidden>
-        <section class="hero">
-          <div class="scope"><b></b><b></b><b></b><b></b><b></b></div>
-          <small id="stamp"></small>
-          <h1><i data-icon="stars"></i>用 AI 找活动</h1>
-          <p id="intro">
+    <main class="mx-auto max-w-[1440px] px-3 sm:px-6 py-5">
+      <div class="du-skeleton py-16 text-center" id="loading" role="status">
+        正在加载活动…
+      </div>
+      <div class="du-alert my-3" hidden="" id="alert" role="status"></div>
+      <section
+        class="space-y-4 text-slate-600 [&_a]:text-primary [&_h3]:text-lg [&_h3]:font-bold [&_h2]:text-2xl [&_h2]:text-base-content [&_details]:bg-base-100 [&_details]:p-5 [&_details]:rounded-xl [&_details]:border [&_details]:border-base-300 [&_p]:my-2 wrap-anywhere"
+        hidden=""
+        id="health"
+      ></section>
+      <div
+        class="space-y-4 text-slate-600 [&_a]:text-primary [&_h3]:text-lg [&_h3]:font-bold [&_h2]:text-2xl [&_h2]:text-base-content [&_details]:bg-base-100 [&_details]:p-5 [&_details]:rounded-xl [&_details]:border [&_details]:border-base-300 [&_p]:my-2 wrap-anywhere"
+        hidden=""
+        id="history"
+      ></div>
+      <div hidden="" id="browse">
+        <section
+          class="hero du-card bg-linear-to-br from-violet-50 via-violet-100 to-indigo-100 isolate overflow-hidden p-5 sm:py-7 sm:px-10 xl:px-16 mb-5 gap-3 [&>*:not(div[aria-hidden])]:relative"
+        >
+          <div
+            aria-hidden="true"
+            class="absolute inset-y-0 -right-20 w-1/2 text-primary/20 mask-l-from-10% mask-l-to-90% mask-t-from-65% mask-t-to-100% pointer-events-none max-md:hidden"
+          >
+            <svg
+              class="h-[155%] -mt-10 w-[125%] -rotate-12"
+              fill="none"
+              stroke-width="3.8"
+            >
+              <use href="/radar.svg#waves"></use>
+            </svg>
+          </div>
+          <small
+            class="order-last sm:absolute! sm:top-5 sm:right-6 text-xs text-slate-600"
+            id="stamp"
+          ></small>
+          <h1
+            class="flex items-center gap-3 text-2xl sm:text-4xl font-bold tracking-tight [&_svg]:size-9 [&_svg]:text-primary"
+          >
+            <i data-icon="stars"></i>用
+            <span class="text-primary">AI</span> 找活动
+          </h1>
+          <p class="sm:text-base text-slate-600" id="intro">
             发现各地近期和未来的 AI 活动，优先展示中国活动，含港澳台。
           </p>
-          <div id="thread" hidden aria-live="polite"></div>
-          <form id="chat">
+          <div
+            aria-live="polite"
+            class="max-h-44 overflow-auto max-w-3xl space-y-2 leading-6 [&>p:nth-child(odd)]:text-primary [&>p:nth-child(odd)]:font-semibold"
+            hidden=""
+            id="thread"
+          ></div>
+          <form
+            class="du-input du-input-lg w-full max-w-3xl h-14 pr-1.5 shadow-sm border-violet-200 rounded-2xl"
+            id="chat"
+          >
             <i data-icon="chat"></i
             ><input
               aria-label="AI 对话搜索"
-              required
-              placeholder="试试：上海周末有哪些免费的 AI 技术沙龙？"
-            /><button aria-label="发送" class="solid">
+              class="min-w-0 grow text-sm sm:text-base"
+              placeholder="试试：上海周末有哪些免费活动？"
+              required=""
+            /><button
+              aria-label="发送"
+              class="solid du-btn du-btn-primary rounded-xl sm:px-6"
+            >
               <i data-icon="send"></i>
+              <span class="hidden sm:inline">发送</span>
             </button>
           </form>
-          <div id="suggest">
-            <span>快速试试</span><button>上海本周的 AI 技术活动</button
-            ><button>港澳台有哪些 AI 活动？</button
-            ><button>适合创业者的 AI 路演</button
-            ><button>近期免费的 AI 分享会</button>
+          <div
+            class="flex sm:flex-wrap gap-2 items-center text-slate-600 pt-1 max-sm:overflow-x-auto max-sm:pb-1 max-sm:[&_button]:shrink-0"
+            id="suggest"
+          >
+            <span class="hidden sm:block mr-2">快速试试</span
+            ><button
+              class="du-btn du-btn-sm rounded-full bg-white/80 text-xs sm:text-sm font-medium border-violet-200"
+            >
+              上海本周的 AI 技术活动</button
+            ><button
+              class="du-btn du-btn-sm rounded-full bg-white/80 text-xs sm:text-sm font-medium border-violet-200"
+            >
+              港澳台有哪些 AI 活动？</button
+            ><button
+              class="du-btn du-btn-sm rounded-full bg-white/80 text-xs sm:text-sm font-medium border-violet-200"
+            >
+              适合创业者的 AI 路演</button
+            ><button
+              class="du-btn du-btn-sm rounded-full bg-white/80 text-xs sm:text-sm font-medium border-violet-200"
+            >
+              近期免费的 AI 分享会
+            </button>
           </div>
         </section>
-        <div id="freshness" class="note" hidden></div>
-        <div id="snapshot" hidden></div>
-        <div class="layout">
-          <aside class="panel">
-            <div class="heading">
-              <button id="filterTitle">
+        <div
+          class="note text-xs text-slate-500 mb-4 leading-6"
+          hidden=""
+          id="freshness"
+        ></div>
+        <div class="du-alert my-3" hidden="" id="snapshot"></div>
+        <div
+          class="layout grid min-[901px]:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[328px_minmax(0,1fr)] items-start gap-4 lg:gap-5"
+        >
+          <aside
+            class="panel du-card border border-base-300 bg-base-100 shadow-xs p-4 lg:p-5 min-w-0"
+          >
+            <div
+              class="heading flex flex-wrap gap-2 items-center justify-between"
+            >
+              <button
+                class="flex items-center gap-2 text-base sm:text-lg font-semibold [&_svg]:text-primary [&_svg]:size-5 cursor-pointer [&[aria-expanded=true]_svg:last-child]:rotate-180"
+                id="filterTitle"
+              >
                 <i data-icon="sliders"></i>筛选条件</button
-              ><button id="reset"><i data-icon="reset"></i>重置</button>
+              ><button
+                class="du-btn du-btn-ghost du-btn-sm text-slate-500"
+                id="reset"
+              >
+                <i data-icon="reset"></i>重置
+              </button>
             </div>
-            <div id="filters"></div>
+            <div
+              class="divide-y divide-base-300 border-t mt-3 border-base-300 [&>label]:flex [&>label]:gap-2 [&>label]:py-3 [&>details]:py-3"
+              id="filters"
+            ></div>
           </aside>
-          <section class="panel results">
-            <div class="heading">
-              <h2>
+          <section
+            class="panel results du-card border border-base-300 bg-base-100 shadow-xs p-4 lg:p-5 min-w-0"
+          >
+            <div
+              class="heading flex flex-wrap gap-1 sm:gap-2 items-center justify-between"
+            >
+              <h2
+                class="flex items-center gap-2 text-base sm:text-lg font-semibold [&_svg]:text-primary [&_svg]:size-5 mr-auto max-[370px]:[&_svg]:hidden max-[370px]:gap-1 max-[370px]:text-sm"
+              >
                 <i data-icon="calendar"></i><span id="listTitle">活动列表</span>
-                <output></output>
+                <output
+                  class="du-badge du-badge-soft du-badge-primary max-[370px]:du-badge-sm"
+                ></output>
               </h2>
-              <label class="search"
+              <label
+                class="search du-input w-full sm:w-52 xl:w-72 min-w-0 max-sm:order-last"
                 ><i data-icon="search"></i
                 ><input
-                  type="search"
-                  placeholder="搜索活动标题、主办方或关键词…"
-                  maxlength="500"
                   aria-label="关键词"
+                  class="min-w-0"
+                  maxlength="500"
+                  placeholder="搜索标题、主办方或关键词"
+                  type="search"
               /></label>
-              <select aria-label="排序">
+              <select
+                aria-label="排序"
+                class="du-select w-32 max-sm:w-25 max-[370px]:w-22 max-sm:du-select-sm max-sm:pl-2 max-sm:pr-5"
+              >
                 <option value="date">日期优先</option>
                 <option value="priority">近期交流优先</option>
                 <option value="new">新增优先</option>
@@ -98,41 +231,120 @@
                 <option>嘉宾资历</option>
                 <option>人脉价值</option>
               </select>
-              <button id="copySearch" type="button" aria-label="复制筛选链接"
-                title="复制筛选链接，包含关键词和主题" hidden>
-                <i data-icon="link"></i><span aria-live="polite">复制链接</span>
+              <button
+                aria-label="复制筛选链接"
+                class="du-btn du-btn-square max-sm:du-btn-sm max-[370px]:du-btn-xs du-btn-ghost text-slate-500"
+                hidden=""
+                id="copySearch"
+                title="复制筛选链接，包含关键词和主题"
+                type="button"
+              >
+                <i data-icon="link"></i
+                ><span aria-live="polite" class="sr-only">复制链接</span>
               </button>
             </div>
-            <div id="dateShortcuts" class="switches" role="group" aria-label="开场日期">
-              <button data-range="all">不限日期</button>
-              <button data-range="today">今天</button>
-              <button data-range="week">本周</button>
-              <button data-range="nextWeek">下周</button>
-              <button data-range="month">本月</button>
+            <div
+              aria-label="开场日期"
+              class="switches flex gap-1 sm:gap-2 my-4 flex-wrap"
+              id="dateShortcuts"
+              role="group"
+            >
+              <button
+                class="du-btn du-btn-sm max-sm:px-2 max-sm:text-xs max-[370px]:px-1.5 bg-white font-medium aria-pressed:bg-violet-100 aria-pressed:text-primary aria-pressed:border-violet-200"
+                data-range="all"
+              >
+                不限日期
+              </button>
+              <button
+                class="du-btn du-btn-sm max-sm:px-2 max-sm:text-xs max-[370px]:px-1.5 bg-white font-medium aria-pressed:bg-violet-100 aria-pressed:text-primary aria-pressed:border-violet-200"
+                data-range="today"
+              >
+                今天
+              </button>
+              <button
+                class="du-btn du-btn-sm max-sm:px-2 max-sm:text-xs max-[370px]:px-1.5 bg-white font-medium aria-pressed:bg-violet-100 aria-pressed:text-primary aria-pressed:border-violet-200"
+                data-range="week"
+              >
+                本周
+              </button>
+              <button
+                class="du-btn du-btn-sm max-sm:px-2 max-sm:text-xs max-[370px]:px-1.5 bg-white font-medium aria-pressed:bg-violet-100 aria-pressed:text-primary aria-pressed:border-violet-200"
+                data-range="nextWeek"
+              >
+                下周
+              </button>
+              <button
+                class="du-btn du-btn-sm max-sm:px-2 max-sm:text-xs max-[370px]:px-1.5 bg-white font-medium aria-pressed:bg-violet-100 aria-pressed:text-primary aria-pressed:border-violet-200"
+                data-range="month"
+              >
+                本月
+              </button>
             </div>
-            <div id="chosen" hidden></div>
-            <div id="rows">正在加载活动…</div>
-            <button id="more" hidden>加载更多</button>
+            <div
+              class="rounded-xl bg-violet-50 text-violet-800 mb-4 p-3 text-sm leading-7 wrap-anywhere"
+              hidden=""
+              id="chosen"
+            ></div>
+            <div class="space-y-3" id="rows">正在加载活动…</div>
+            <button
+              class="du-btn du-btn-soft du-btn-primary mt-5"
+              hidden=""
+              id="more"
+            >
+              加载更多
+            </button>
           </section>
         </div>
       </div>
-      <footer>
+      <footer
+        class="text-center text-xs leading-6 text-slate-500 mt-10 [&_a]:text-primary"
+      >
         活动信息来自公开列表，可能重复、过期或不完整。请以主办方最新报名页为准。时间均按上海时区显示。
         <br />本站通过匿名浏览器标识统计访问来源、停留、滚动、曝光、搜索标签、收藏与点击，可通过浏览器的“请勿跟踪”关闭行为统计。
         <a href="/admin">管理后台</a>
-        <br /><a href="https://bonjour.bio/yangzhao" target="_blank" rel="noopener noreferrer">Made by Yang Zhao</a>
-        <br /><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">鄂ICP备18000030号-4</a>
+        <br /><a
+          href="https://bonjour.bio/yangzhao"
+          rel="noopener noreferrer"
+          target="_blank"
+          >Made by Yang Zhao</a
+        >
+        <br /><a
+          href="https://beian.miit.gov.cn/"
+          rel="noopener noreferrer"
+          target="_blank"
+          >鄂ICP备18000030号-4</a
+        >
       </footer>
     </main>
-    <dialog>
-      <form id="schedule">
-        <div class="heading">
-          <h2>定时采集</h2>
-          <button type="button" id="close" aria-label="关闭">×</button>
+    <dialog class="du-modal">
+      <form class="du-modal-box space-y-4 [&_p]:text-slate-600" id="schedule">
+        <div
+          class="heading flex flex-wrap gap-1 sm:gap-2 items-center justify-between"
+        >
+          <h2
+            class="flex items-center gap-2 text-base sm:text-lg font-semibold [&_svg]:text-primary [&_svg]:size-5"
+          >
+            定时采集
+          </h2>
+          <button
+            aria-label="关闭"
+            class="du-btn du-btn-circle du-btn-sm"
+            id="close"
+            type="button"
+          >
+            ×
+          </button>
         </div>
         <p id="timerInfo"></p>
-        <label><input type="checkbox" id="enabled" /> 自动采集</label>
-        <select id="interval" aria-label="采集频率">
+        <label
+          ><input
+            class="du-toggle du-toggle-primary align-middle"
+            id="enabled"
+            type="checkbox"
+          />
+          自动采集</label
+        >
+        <select aria-label="采集频率" class="du-select w-full" id="interval">
           <option value="5">每 5 分钟</option>
           <option value="10">每 10 分钟</option>
           <option value="15">每 15 分钟</option>
@@ -140,11 +352,19 @@
           <option value="60">每小时</option>
           <option value="0">每天定时</option>
         </select>
-        <input type="time" id="at" aria-label="每天采集时间" required />
+        <input
+          aria-label="每天采集时间"
+          class="du-input w-full"
+          id="at"
+          required=""
+          type="time"
+        />
         <p>
           按上海时间运行，关闭浏览器后仍会执行。任务不会重叠，服务恢复后最多补采一次。
         </p>
-        <button class="solid" id="saveTimer">保存设置</button>
+        <button class="solid du-btn du-btn-primary w-full" id="saveTimer">
+          保存设置
+        </button>
       </form>
     </dialog>
   </body>

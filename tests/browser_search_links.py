@@ -98,6 +98,22 @@ def run(browser):
     def active(page, name):
         expect(page.locator("#dateShortcuts [aria-pressed=true]")).to_have_text(name)
 
+    mobile = open_page(BASE, 320)
+    title = mobile.locator("#filterTitle")
+    expect(title).to_have_attribute("aria-expanded", "false")
+    for width in (320, 390, 768, 1024, 1440):
+        mobile.set_viewport_size(dict(width=width, height=850))
+        expect(title).to_have_attribute("aria-expanded", "true" if width > 900 else "false")
+        assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+    mobile.set_viewport_size(dict(width=390, height=850))
+    expect(title).to_have_attribute("aria-expanded", "false")
+    title.click()
+    mobile.get_by_role("button", name="选择城市").click()
+    expect(mobile.get_by_role("button", name="完成")).to_be_visible()
+    mobile.keyboard.press("Escape")
+    expect(mobile.get_by_role("button", name="完成")).to_be_hidden()
+    mobile.close()
+
     page = open_page(BASE, 1280)
     page.locator("#chat input").fill("湖北本周，仅用于测试的原始对话")
     page.locator("#chat button").click()

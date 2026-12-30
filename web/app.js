@@ -1,53 +1,61 @@
 "use strict";
 const $ = (selector) => document.querySelector(selector);
-const paths = {
-  link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7",
-  check: "M4 12l5 5L20 6",
-  install: "M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
-  pulse: "M2 12h5l3-9 4 18 3-9h5",
-  calendar:
-    "M5 4h14q2 0 2 2v13q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M3 10h18M7 2v5M17 2v5",
-  bookmark: "M6 3h12q1 0 1 2v16l-7-5-7 5V5q0-2 1-2Z",
-  layers: "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
-  clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
-  refresh:
-    "M21 10a9 9 0 0 0-16-4L2 9m0-6v6h6m-5 5a9 9 0 0 0 16 4l3-3m0 6v-6h-6",
-  reset: "M3 10a9 9 0 1 1 1 7M3 4v6h6",
-  stars:
-    "M10 4C9 12 8 13 1 14c7 1 8 2 9 9 1-7 2-8 9-9-7-1-8-2-9-10ZM19 1l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z",
-  chat: "M8 20l-5 2 1-5a10 9 0 1 1 4 3M8 12h.1m4 0h.1m4 0h.1",
-  send: "M2 10L22 2l-8 20-3-9Zm9 3L22 2",
-  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6",
-  pin: "M20 10q0 5-8 12-8-7-8-12a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
-  sliders:
-    "M2 5h4m4 0h12M2 12h11m4 0h5M2 19h6m4 0h10M10 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+const componentStyles = {
+  group: "py-4 space-y-3 [&_strong]:flex [&_strong]:gap-2 [&_strong]:items-center",
+  switches: "flex flex-wrap gap-2",
+  "filter-heading": "flex items-center justify-between",
+  "location-trigger": "w-full justify-between bg-white [&_span]:truncate [&.filtered]:text-primary",
+  "location-menu": "du-dropdown-content fixed m-0 p-3 bg-base-100 rounded-box border border-base-300 shadow-xl overflow-auto [&:popover-open]:flex flex-col gap-3 [&_.switches]:overflow-auto",
+  "location-toolbar": "flex gap-2 shrink-0",
+  "option-search": "du-input du-input-sm min-w-0 w-full",
+  "location-done": "du-btn-primary",
+  "filter-toggle": "du-btn-ghost text-primary",
+  topic: "du-btn-soft du-btn-primary after:content-['×']",
+  date: "du-card bg-violet-50 rounded-xl items-center justify-center w-13 sm:w-20 shrink-0 py-2 sm:py-3 gap-0.5 text-xs sm:text-sm text-violet-950 [&_b]:text-xl sm:[&_b]:text-2xl",
+  event: "min-w-0 flex-1 space-y-1.5 wrap-anywhere",
+  line: "flex items-start gap-x-2 gap-y-1 flex-wrap pr-8 [&>a]:font-semibold [&>a]:text-base sm:[&>a]:text-lg [&>a:hover]:text-primary [&>small]:text-slate-500 [&>small]:text-xs [&>small]:pt-1",
+  mark: "du-btn-square absolute top-2 right-2 sm:top-3 sm:right-3 bg-white aria-pressed:text-primary aria-pressed:[&_svg]:fill-current",
+  meta: "flex flex-wrap gap-x-4 gap-y-1 text-slate-600 text-xs sm:text-sm [&_span]:inline-flex [&_span]:items-center [&_span]:gap-1",
+  tags: "flex flex-wrap gap-1.5 empty:hidden",
+  warning: "text-amber-700",
+  empty: "du-alert du-alert-soft justify-center py-10",
+  note: "text-xs leading-6 text-slate-500",
+  panel: "du-card bg-base-100 border border-base-300 p-5",
+  channel: "grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 border-t border-base-300 pt-3 mt-3",
+  heading: "flex justify-between items-center mb-2",
+};
+const elementStyles = {
+  article: "du-card flex-row items-start gap-3 sm:gap-5 bg-base-100 p-3 sm:p-4 border border-base-300 hover:border-violet-300 transition-colors [&_a]:hover:underline [&_details]:text-xs [&_details]:text-slate-500 [&_details_p]:mt-2 [&_details_p]:leading-6 [&_details_a]:text-primary [&_.meta_a]:text-primary",
+  button: "du-btn du-btn-sm font-medium",
+  summary: "cursor-pointer hover:text-primary",
 };
 function node(tag, text = "", cls = "") {
   const el = document.createElement(tag);
   el.textContent = text;
-  el.className = cls;
+  el.className = [cls, elementStyles[tag], componentStyles[cls]].filter(Boolean).join(" ");
   return el;
 }
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  for (const [key, value] of Object.entries({
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    "stroke-width": 1.8,
-    "stroke-linecap": "round",
-    "stroke-linejoin": "round",
-    "aria-hidden": true,
-  }))
-    svg.setAttribute(key, value);
-  const path = document.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", paths[name]);
-  svg.append(path);
+  svg.setAttribute("class", "size-4 shrink-0");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(svg.namespaceURI, "use");
+  use.setAttribute("href", "/radar.svg#" + name);
+  svg.append(use);
   return svg;
 }
 document
   .querySelectorAll("[data-icon]")
   .forEach((i) => i.replaceWith(icon(i.dataset.icon)));
+for (const button of document.querySelectorAll("#suggest button")) {
+  const spark = icon("stars");
+  spark.classList.add("text-primary");
+  button.prepend(spark);
+}
 sessionStorage.removeItem("radarManager");
 if (location.hash.startsWith("#manage="))
   history.replaceState(null, "", location.pathname);
@@ -329,7 +337,7 @@ function locationDropdown(block, name, title, buttons) {
   const labels = selectedLabels(name, filters[name] || []);
   const summary = labels.join("、") || "全部";
   const trigger = node("button", "", "location-trigger");
-  trigger.append(node("span", summary));
+  trigger.append(node("span", summary), icon("down"));
   trigger.title = summary;
   trigger.setAttribute("aria-label", "选择" + title + "，" + summary);
   trigger.classList.toggle("filtered", !!labels.length);
@@ -355,6 +363,15 @@ function locationDropdown(block, name, title, buttons) {
   block.append(trigger, menu);
 }
 
+function filterName(label, name) {
+  const title = node("strong", label);
+  title.prepend(icon(name));
+  return title;
+}
+function filterChoice(option) {
+  return node("button", option, "bg-white border-base-300 aria-pressed:bg-primary! aria-pressed:text-white! aria-pressed:border-primary!");
+}
+
 function filterPanel(facets) {
   const scroll = $("#filters").scrollTop,
     open = $("#filters details")?.open;
@@ -374,7 +391,7 @@ function filterPanel(facets) {
     for (const option of statuses) {
       if (option !== "全部" && option !== periodView && !facets.status?.includes(option))
         continue;
-      const btn = node("button", option);
+      const btn = filterChoice(option);
       btn.setAttribute("aria-pressed", periodView === option);
       btn.setAttribute("aria-label", "活动状态 " + option);
       if (option === "进行中") btn.title = "包含尚未开始和正在举办的活动";
@@ -384,7 +401,7 @@ function filterPanel(facets) {
       };
       choices.append(btn);
     }
-    group.append(node("strong", "活动状态"), choices);
+    group.append(filterName("活动状态", "status"), choices);
     panel.append(group);
   }
   for (const name of [
@@ -420,10 +437,10 @@ function filterPanel(facets) {
     const other = [...available].filter((v) => filterLabel(name, v) === "其他");
     const heading = node("div", "", "filter-heading");
     const title = state.labels[name].replace("活动价值线索", "活动价值");
-    heading.append(node("strong", title));
+    heading.append(filterName(title, name in state.ratings ? "stars" : name));
     block.append(heading);
     const addChoice = (option, values = [option]) => {
-      const button = node("button", option || "全部");
+      const button = filterChoice(option || "全部");
       const selected = option
         ? values.some((v) => choices.includes(v))
         : !choices.length;
@@ -476,10 +493,11 @@ function filterPanel(facets) {
     if (name === "fee") {
       const range = node("div", "", "group"),
         fields = node("div", "", "switches");
-      range.append(node("strong", "开场日期"), fields);
+      range.append(filterName("开场日期", "calendar"), fields);
       dates.forEach((v, i) => {
         const input = node("input");
         input.type = "date";
+        input.className = "du-input du-input-sm min-w-0 flex-1 px-1";
         input.value = v;
         input.setAttribute("aria-label", i ? "结束日期" : "开始日期");
         input.onchange = () => {
@@ -497,6 +515,7 @@ function filterPanel(facets) {
   const label = node("label"),
     check = node("input");
   check.type = "checkbox";
+  check.className = "du-checkbox du-checkbox-sm du-checkbox-primary";
   check.checked = exclude;
   check.onchange = () => {
     exclude = check.checked;
@@ -774,14 +793,9 @@ function eventCard(item, saved) {
     line = node("div", "", "line");
   if (item.date)
     date.append(
+      node("span", Number(item.date.slice(5, 7)) + " 月"),
       node("b", item.date.slice(8)),
-      node(
-        "span",
-        +item.date.slice(5, 7) +
-          "月 " +
-          "周" +
-          "日一二三四五六"[new Date(item.date + "T00:00:00Z").getUTCDay()],
-      ),
+      node("span", "周" + "日一二三四五六"[new Date(item.date + "T00:00:00Z").getUTCDay()]),
     );
   else date.append(icon("calendar"), node("span", "待核实"));
   const link = node("a", item.title || item.text.slice(0, 65));
@@ -882,7 +896,10 @@ function eventCard(item, saved) {
       node("span", "沿用 " + fmt(item.lastSuccess) + " 的线索", "warning"),
     );
   else if (item.change) values.unshift(item.change);
-  for (const v of values.slice(0, 6)) tags.append(node("span", v));
+  for (const v of values.slice(0, 6)) tags.append(
+    node("span", v, "du-badge du-badge-sm du-badge-soft rounded-full h-auto min-h-6 whitespace-normal " +
+      (v === "免费" ? "du-badge-success text-emerald-800" : item.tags.kind.includes(v) ? "du-badge-primary text-violet-800" : "du-badge-ghost text-slate-600")),
+  );
   const details = node("details");
   details.append(
     node("summary", "查看原始线索与标签依据"),
@@ -1261,11 +1278,7 @@ function highlight() {
     if (selected) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
-  const active = $("nav .active");
-  $("#indicator").style.width = active.offsetWidth + "px";
-  $("#indicator").style.transform = "translateX(" + active.offsetLeft + "px)";
 }
-new ResizeObserver(highlight).observe($("nav"));
 function loading() {
   highlight();
   $("#browse").hidden = $("#history").hidden = $("#health").hidden = true;
@@ -1320,7 +1333,7 @@ async function load() {
     ]
       .filter(Boolean)
       .join(" · ") + "　";
-  const check = node("button", "查看渠道");
+  const check = node("button", "查看渠道", "du-btn-link du-btn-xs");
   check.onclick = guard(() => navigate("health"));
   $("#freshness").append(check);
   $("#listTitle").textContent = tab === "saved" ? "我的收藏" : "活动列表";
@@ -1483,9 +1496,15 @@ $("#reset").onclick = () => {
   $("#filters").scrollTop = 0;
   notify();
 };
-$("#filters").hidden = matchMedia("(max-width:900px)").matches;
-$("#filterTitle").onclick = () =>
-  ($("#filters").hidden = !$("#filters").hidden);
+const compact = matchMedia("(max-width:900px)");
+function toggleFilters(hidden) {
+  $("#filters").hidden = hidden;
+  $("#filterTitle").setAttribute("aria-expanded", !hidden);
+}
+toggleFilters(compact.matches);
+compact.onchange = () => toggleFilters(compact.matches);
+$("#filterTitle").append(icon("down"));
+$("#filterTitle").onclick = () => toggleFilters(!$("#filters").hidden);
 $("#more").onclick = () => {
   pageSize += 30;
   render();
