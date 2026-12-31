@@ -298,7 +298,7 @@ function filterPanel(facets, { updateFilters, render, saveSearchState }) {
         toggle.onclick = () => {
           browse.expandedSites = !browse.expandedSites;
           saveSearchState();
-          filterPanel(facets);
+          filterPanel(facets, { updateFilters, render, saveSearchState });
           panel.querySelector(".filter-toggle")?.focus({
             preventScroll: true,
           });

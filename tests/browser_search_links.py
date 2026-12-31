@@ -55,10 +55,20 @@ def run(browser):
         path = urlsplit(req.request.url).path
         if path == "/api/state":
             view = "saved" if "view=saved" in req.request.url else "discover"
-            return req.fulfill(json=views(data)[view])
+            state = views(data)[view]
+            if view == "discover":
+                state["options"]["site"] = [
+                    "AIEventNow", "Kaggle", "联谱", "活动行", "Luma"
+                ]
+                state["facets"]["site"] = state["options"]["site"]
+            return req.fulfill(json=state)
         if path == "/api/events":
             calls.append(req.request.post_data_json)
-            return req.fulfill(json=query(rows, calls[-1]))
+            result = query(rows, calls[-1])
+            result["facets"]["site"] = [
+                "AIEventNow", "Kaggle", "联谱", "活动行", "Luma"
+            ]
+            return req.fulfill(json=result)
         if path == "/api/chat":
             chats.append(req.request.post_data_json)
             if chats[-1]["question"] == "只看技术深度高的活动":
@@ -156,6 +166,11 @@ def run(browser):
     mobile.close()
 
     page = open_page(BASE, 1280)
+    expect(page.get_by_role("button", name="更多来源")).to_be_visible()
+    page.get_by_role("button", name="更多来源").click()
+    expect(page.get_by_role("button", name="收起来源")).to_be_visible()
+    page.get_by_role("button", name="收起来源").click()
+    expect(page.get_by_role("button", name="更多来源")).to_be_visible()
     page.locator("#chat input").fill("湖北本周，仅用于测试的原始对话")
     page.locator("#chat button").click()
     expect(page.locator("output")).to_have_text("1")
