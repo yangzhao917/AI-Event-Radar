@@ -1,0 +1,45 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ai_event_radar
+      POSTGRES_USER: radar
+      POSTGRES_PASSWORD: radar-local-only
+    volumes:
+      - radar-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U radar -d ai_event_radar"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "48mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  web:
+    build: .
+    ports:
+      - "8765:8765"
+    environment:
+      RADAR_DATABASE_URL: postgresql://radar:radar-local-only@postgres:5432/ai_event_radar
+      RADAR_REDIS_URL: redis://redis:6379/0
+      RADAR_PUBLIC_FEEDS_ONLY: "1"
+      RADAR_ORIGIN: http://127.0.0.1:8765
+      RADAR_DATA: /var/lib/ai-event-radar
+    volumes:
+      - radar-data:/var/lib/ai-event-radar
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  radar-postgres:
+  radar-data:

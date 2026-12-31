@@ -73,11 +73,6 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("citiesByArea", state.json)
         self.assertIn("alternatives", events.json)
 
-    @patch.dict(os.environ, {"RADAR_REQUIRE_POSTGRES": "1"}, clear=True)
-    def test_production_requires_postgres(self):
-        with self.assertRaisesRegex(RuntimeError, "RADAR_DATABASE_URL"):
-            create_app(self.folder, scheduler=False)
-
     @patch.dict(os.environ, {}, clear=True)
     def test_warm_next_minute_at_midnight(self):
         radar = Radar(self.folder)

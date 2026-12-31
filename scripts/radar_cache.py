@@ -83,13 +83,22 @@ class RadarCache:
         self.lock = threading.Lock()
         self.invalidate()
         socket = os.getenv("RADAR_REDIS_SOCKET")
-        if socket:
+        url = os.getenv("RADAR_REDIS_URL")
+        if socket or url:
             from redis import Redis
             from redis.exceptions import RedisError
 
             self.redis_error = RedisError
-            self.client = Redis(
-                unix_socket_path=socket, socket_timeout=0.35, socket_connect_timeout=0.2
+            self.client = (
+                Redis.from_url(
+                    url, socket_timeout=0.35, socket_connect_timeout=0.2
+                )
+                if url
+                else Redis(
+                    unix_socket_path=socket,
+                    socket_timeout=0.35,
+                    socket_connect_timeout=0.2,
+                )
             )
 
     def invalidate(self):

@@ -181,7 +181,15 @@ npx -y skills@1.10.1 add https://radar.yangzhao.tech/skill/SKILL.md -g -a codex 
 
 ## 本地运行 Web 应用
 
-使用 Python 3.12，在仓库根目录运行以下命令。
+推荐使用 Docker Compose，在仓库根目录运行以下命令。本地 Web、PostgreSQL 和 Redis 会一起启动，和线上服务保持相同的依赖拓扑。
+
+```sh
+docker compose up --build
+```
+
+打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。停止服务使用 `docker compose down`，保留本地数据卷。需要清空本地数据时再执行 `docker compose down -v`。
+
+也可以只启动 Python 离线开发环境。使用 Python 3.12，在仓库根目录运行以下命令。
 
 ```sh
 python3 -m venv .venv
@@ -190,7 +198,7 @@ python3 -m venv .venv
 .venv/bin/python -m scripts.webapp --data local/web
 ```
 
-打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。首次启动时本地库为空，可点击「立即刷新」。新安装默认关闭自动更新。本地开发使用 SQLite，未配置模型密钥时对话搜索回退到规则匹配。短信登录和统计后台需要 PostgreSQL 及相应的服务器配置。
+打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。首次启动时本地库为空，可点击「立即刷新」。新安装默认关闭自动更新。离线 Python 模式使用 SQLite，未配置模型密钥时对话搜索回退到规则匹配。完整本地服务请使用上面的 Compose 方式。
 
 生产环境使用 Nginx、Gunicorn、systemd、PostgreSQL 和 Redis，直接部署在 Ubuntu 上，无需 Docker。原子引擎提供 `deepseek-v4.1-flash-1017`，用于对话搜索和疑似重复活动复核。详见[部署与维护手册](deploy/README.md)。
 

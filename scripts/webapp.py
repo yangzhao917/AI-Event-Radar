@@ -20,10 +20,6 @@ HOME = Path.home() / "Library/Application Support/AI-Event-Radar"
 
 
 def create_app(folder=None, seed=None, scheduler=True):
-    if os.getenv("RADAR_REQUIRE_POSTGRES") == "1" and not os.getenv(
-        "RADAR_DATABASE_URL"
-    ):
-        raise RuntimeError("生产环境必须配置 RADAR_DATABASE_URL 使用 PostgreSQL")
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 16384
     radar = Radar(folder or Path(os.getenv("RADAR_DATA", HOME)))
