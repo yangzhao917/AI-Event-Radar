@@ -12,6 +12,7 @@ WorkingDirectory=/opt/ai-event-radar
 Environment=RADAR_PUBLIC_FEEDS_ONLY=1
 Environment=RADAR_DATA=/var/lib/ai-event-radar
 Environment="RADAR_DATABASE_URL=dbname=ai_event_radar host=/var/run/postgresql"
+Environment=RADAR_REQUIRE_POSTGRES=1
 Environment=RADAR_CHROMIUM=/opt/ai-event-radar/chromium/chrome-headless-shell
 Environment=RADAR_ORIGIN=https://radar.yangzhao.tech
 Environment=RADAR_CHAT_LIMIT=400
