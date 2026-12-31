@@ -287,9 +287,10 @@ function filterPanel(facets, { updateFilters, render, saveSearchState }) {
     } else {
       if (collapsible) {
         block.classList.add("ranked-filter");
+        const hiddenCount = Math.max(0, options.length - visible.length);
         const toggle = node(
           "button",
-          browse.expandedSites ? "收起" : "更多（" + options.length + "）",
+          browse.expandedSites ? "收起" : "更多（" + hiddenCount + "）",
           "filter-toggle",
         );
         toggle.setAttribute("aria-label", browse.expandedSites ? "收起来源" : "更多来源");
