@@ -2,7 +2,7 @@
 name: ai-event-radar
 description: 通过 AI 活动雷达查找近期和未来的 AI 活动，优先中国（含港澳台）。支持管理本机报名资料，按用户明确请求填写单场免费活动报名表并经本人确认后提交。用于按来源、竞赛类别等组合筛选、跨渠道去重统计、检查采集覆盖、核验报名入口、比较场次变化，以及生成勾选清单、活动周报和微信群公告草稿。
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
   author: "Yang Zhao"
   homepage: "https://bonjour.bio/yangzhao"
   attribution: "Made by Yang Zhao"
