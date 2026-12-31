@@ -99,15 +99,23 @@ class Radar:
         self.repository.configure(enabled, at, last, interval_minutes, current)
         self.cache.invalidate()
 
-    def collect(self, reason, site):
+    def collect(self, reason, site, incremental=False):
         try:
             result = (
-                self.collector(site=site, per_page=True)
+                self.collector(site=site, per_page=True, incremental=incremental)
                 if self.collector is scan
                 else self.collector()
             )
             self.save(result, reason)
             if self.collector is scan:
+                covered = {}
+                for entry in result.get("coverage", []):
+                    covered.setdefault(entry.get("site"), []).append(entry)
+                successful = {
+                    name for name, entries in covered.items()
+                    if name and all(not entry.get("error") for entry in entries)
+                }
+                self.repository.mark_collection(now(), covered, not incremental, successful)
                 try:
                     check_links(self, result)
                 except Exception as exc:
@@ -141,11 +149,24 @@ class Radar:
             if scheduled and not self.repository.claim(scheduled):
                 self.busy.release()
                 return False
+            full = not scheduled or self.repository.full_scan_due(
+                now(), [site] if site else list(SITES)
+            )
+            reason = (
+                "定时"
+                if scheduled and full
+                else "增量采集"
+                if scheduled
+                else "单独刷新 · 完整校验"
+                if full
+                else "增量采集"
+            )
             threading.Thread(
                 target=self.collect,
                 args=(
-                    "定时" if scheduled else "单独刷新 · " + site if site else "手动",
+                    reason,
                     site,
+                    not full,
                 ),
                 daemon=True,
             ).start()

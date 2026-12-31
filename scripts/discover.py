@@ -47,6 +47,11 @@ COMPETITION_LISTS = {
     kaggle.SITE: ("kaggle", kaggle.collect),
 }
 
+# These sources publish stable public event identifiers and can safely reuse
+# a short-lived list snapshot during frequent scheduled runs.
+INCREMENTAL_SITES = {"Luma", "魔搭社区", "Kaggle", "AI Builder Lab"}
+INCREMENTAL_CACHE_SECONDS = 600
+
 
 def pages(site, template):
     yield template, "全站订阅" if site == "AIEventNow" else ""
@@ -270,10 +275,11 @@ def fetch_page(url, fetch, result):
             time.sleep(2 ** (attempt - 1))
 
 
-def scan_site(site, fetch, render):
+def scan_site(site, fetch, render, incremental=False):
     template, prefix = SITES[site]
     coverage = []
     rows = []
+    mode = "incremental" if incremental else "full"
     blocked = False
     for url, city in pages(site, template):
         if blocked:
@@ -299,7 +305,8 @@ def scan_site(site, fetch, render):
 
                 if fetch is read:
                     key = cache_name + "-competition-kind.json"
-                    payload = wide.cached_file(folder, key, 3600, load_competitions)
+                    ttl = INCREMENTAL_CACHE_SECONDS if incremental else 0
+                    payload = wide.cached_file(folder, key, ttl, load_competitions)
                     result["checked"] = datetime.fromtimestamp(
                         (folder / key).stat().st_mtime, wide.TZ
                     ).isoformat(timespec="seconds")
@@ -312,8 +319,9 @@ def scan_site(site, fetch, render):
                 )
                 html = ""
             elif url == wide.FEED and fetch is read:
+                ttl = INCREMENTAL_CACHE_SECONDS if incremental else 0
                 html = wide.cached_file(
-                    folder, "events.ics", 21600, lambda: wide.fetch_feed(wide.FEED)
+                    folder, "events.ics", ttl, lambda: wide.fetch_feed(wide.FEED)
                 )
                 result.update(
                     checked=datetime.fromtimestamp(
@@ -322,7 +330,16 @@ def scan_site(site, fetch, render):
                     manual="公开全量日历，按源站要求每 6 小时同步",
                 )
             else:
-                html = fetch_page(url, fetch, result)
+                load_page = lambda: fetch_page(url, fetch, result)
+                if fetch is read and incremental and site in INCREMENTAL_SITES:
+                    html = wide.cached_file(
+                        folder, site.lower().replace(" ", "-") + "-list.html",
+                        INCREMENTAL_CACHE_SECONDS, load_page
+                    )
+                    result["manual"] = "增量模式 · 复用渠道列表缓存"
+                else:
+                    html = load_page()
+            result["mode"] = mode
             if site == "AIEventNow" and "BEGIN:VCALENDAR" in html:
                 schedule = wide.feed_rows(html)
             elif url == "https://aieventnow.com/" and "ld+json" in html:
@@ -405,7 +422,7 @@ def scan_site(site, fetch, render):
     return coverage, rows
 
 
-def scan(fetch=read, site=None, *, per_page=False):
+def scan(fetch=read, site=None, *, per_page=False, incremental=False):
     sites = [site] if site else list(SITES)
     render = dynamic_links if fetch is read and os.getenv("RADAR_CHROMIUM") else None
     coverage = []
@@ -425,7 +442,7 @@ def scan(fetch=read, site=None, *, per_page=False):
     # Only independent sources run concurrently. Stop a site after an access barrier.
     with ThreadPoolExecutor(max_workers=4) as pool:
         for results, rows in pool.map(
-            lambda name: scan_site(name, fetch, render), direct
+            lambda name: scan_site(name, fetch, render, incremental), direct
         ):
             if per_page and results:
                 name = results[0]["site"]

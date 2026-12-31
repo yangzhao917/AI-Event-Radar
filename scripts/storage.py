@@ -108,6 +108,8 @@ class Storage:
             db.execute("""CREATE TABLE IF NOT EXISTS page_checks(
                 run_id BIGINT NOT NULL,page TEXT NOT NULL,checked TEXT NOT NULL,
                 ok INTEGER NOT NULL,detail TEXT NOT NULL,PRIMARY KEY(page,run_id))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS collection_checkpoints(
+                site TEXT PRIMARY KEY,last_incremental TEXT,last_full TEXT)""")
 
     @contextmanager
     def db(self):

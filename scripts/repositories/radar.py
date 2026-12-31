@@ -59,6 +59,77 @@ class RadarRepository(Storage):
 
         return history, live, health, stats, run, result, snapshot, timer
 
+    def full_scan_due(self, current, sites, interval_seconds=21600):
+        from datetime import datetime
+
+        sites = list(sites)
+        if not sites:
+            return True
+        with self.db() as db:
+            if self.dsn:
+                rows = {
+                    row["site"]: row
+                    for row in db.execute(
+                        "SELECT site,last_full FROM collection_checkpoints WHERE site=ANY(%s)",
+                        (sites,),
+                    )
+                }
+            else:
+                placeholders = ",".join("?" for _ in sites)
+                rows = {
+                    row["site"]: row
+                    for row in db.execute(
+                        "SELECT site,last_full FROM collection_checkpoints WHERE site IN (" + placeholders + ")",
+                        tuple(sites),
+                    )
+                }
+        now_stamp = current.timestamp()
+        for site in sites:
+            row = rows.get(site)
+            stamp = row["last_full"] if row else None
+            if not stamp:
+                return True
+            if now_stamp - datetime.fromisoformat(stamp).timestamp() >= interval_seconds:
+                return True
+        return False
+
+    def mark_collection(self, current, sites, full, successful):
+        stamp = current.isoformat(timespec="seconds")
+        with self.db() as db:
+            for site in successful:
+                if self.dsn:
+                    if full:
+                        db.execute(
+                            """INSERT INTO collection_checkpoints(site,last_incremental,last_full)
+                               VALUES(%s,%s,%s)
+                               ON CONFLICT(site) DO UPDATE SET
+                               last_incremental=excluded.last_incremental,last_full=excluded.last_full""",
+                            (site, stamp, stamp),
+                        )
+                    else:
+                        db.execute(
+                            """INSERT INTO collection_checkpoints(site,last_incremental,last_full)
+                               VALUES(%s,%s,NULL)
+                               ON CONFLICT(site) DO UPDATE SET last_incremental=excluded.last_incremental""",
+                            (site, stamp),
+                        )
+                else:
+                    if full:
+                        db.execute(
+                            """INSERT INTO collection_checkpoints(site,last_incremental,last_full)
+                               VALUES(?,?,?)
+                               ON CONFLICT(site) DO UPDATE SET
+                               last_incremental=excluded.last_incremental,last_full=excluded.last_full""",
+                            (site, stamp, stamp),
+                        )
+                    else:
+                        db.execute(
+                            """INSERT INTO collection_checkpoints(site,last_incremental,last_full)
+                               VALUES(?,?,NULL)
+                               ON CONFLICT(site) DO UPDATE SET last_incremental=excluded.last_incremental""",
+                            (site, stamp),
+                        )
+
     def current_rows(self, current):
         with self.db() as db:
             return catalog(db, current, include_recent=True)[0]
